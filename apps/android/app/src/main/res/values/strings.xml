@@ -1,0 +1,5 @@
+<resources>
+    <string name="name">Crosswave</string>
+    <string name="description">A moving wave made with your own PS3 update file.</string>
+    <color name="ocean">#10274A</color>
+</resources>

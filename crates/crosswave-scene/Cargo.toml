@@ -1,0 +1,17 @@
+[package]
+name = "crosswave-scene"
+description = "Turns the asset pack and the settings into shaders, textures and a list of drawing passes."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+crosswave-assets = { path = "../crosswave-assets" }
+crosswave-core = { path = "../crosswave-core" }
+crosswave-firmware = { path = "../crosswave-firmware" }
+crosswave-rsx = { path = "../crosswave-rsx" }
+
+[lints]
+workspace = true

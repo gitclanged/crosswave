@@ -1,0 +1,35 @@
+name: Something does not work
+description: Report a fault in Crosswave
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Do not attach `PS3UPDAT.PUP`, `wave.cwpack` or anything taken out of them.** For a security problem, use *Report a vulnerability* on the Security tab instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what did you expect?
+      description: If it only happens with some settings, say which. A screenshot helps.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of Crosswave
+      description: It is in the first line of the log.
+    validations:
+      required: true
+  - type: input
+    id: pc
+    attributes:
+      label: Your PC
+      description: Windows version, graphics card, and the size and refresh rate of each display.
+      placeholder: Windows 11, Radeon RX 7800 XT, 2560 x 1440 at 144 Hz
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: "The content of `%LOCALAPPDATA%\\Crosswave\\crosswave.log`. Read it first: it names your displays."
+      render: text

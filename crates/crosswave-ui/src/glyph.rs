@@ -1,0 +1,35 @@
+//! Symbols of Segoe Fluent Icons. They also exist in the font of Windows 10.
+pub const COLOUR: char = '\u{e790}';
+/// Drawn by [`Canvas`](crate::canvas::Canvas), because the font has nothing like it.
+pub const WAVE: char = '\u{1}';
+pub const SPARKLE: char = '\u{f4a5}';
+pub const EFFECTS: char = '\u{e771}';
+pub const BRIGHTNESS: char = '\u{e706}';
+pub const SIZE: char = '\u{e740}';
+pub const SPEED: char = '\u{ec4a}';
+pub const HEIGHT: char = '\u{e8cb}';
+pub const POSITION: char = '\u{e759}';
+pub const ROTATE: char = '\u{e7ad}';
+pub const DROP: char = '\u{eb42}';
+pub const CLOCK: char = '\u{e823}';
+pub const CALENDAR: char = '\u{e787}';
+pub const DISPLAY: char = '\u{e7f4}';
+pub const RESOLUTION: char = '\u{e799}';
+pub const BATTERY: char = '\u{e83f}';
+pub const PAUSE: char = '\u{e769}';
+pub const GAME: char = '\u{e7fc}';
+pub const PLAY: char = '\u{e768}';
+pub const SETTINGS: char = '\u{e713}';
+pub const FOLDER: char = '\u{e8b7}';
+pub const OPEN_FILE: char = '\u{e8e5}';
+pub const INFO: char = '\u{e946}';
+pub const POWER: char = '\u{e7e8}';
+pub const UNDO: char = '\u{e7a7}';
+pub const EDIT: char = '\u{e70f}';
+pub const SAVE: char = '\u{e74e}';
+pub const CHECK: char = '\u{e73e}';
+pub const CHEVRON_RIGHT: char = '\u{e974}';
+pub const LINK: char = '\u{e8a7}';
+pub const MUSIC: char = '\u{e8d6}';
+pub const EQUALIZER: char = '\u{e9e9}';
+pub const CYCLE: char = '\u{e895}';

@@ -1,0 +1,44 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "apps/*", "xtask"]
+exclude = ["apps/android"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT"
+publish = false
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "warn"
+
+# The simulation and decryption tests are far too slow without optimisation.
+[profile.dev]
+opt-level = 2
+debug = "line-tables-only"
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+
+# Speed matters more than a few kilobytes here.
+[profile.release.package]
+# The cloth and the sparkles are simulated for every image.
+crosswave-core = { opt-level = 3 }
+# And their passes are put together here.
+crosswave-scene = { opt-level = 3 }
+# Setup spends nearly all its time in these.
+aes = { opt-level = 3 }
+cipher = { opt-level = 3 }
+ctr = { opt-level = 3 }
+miniz_oxide = { opt-level = 3 }
+sha1 = { opt-level = 3 }

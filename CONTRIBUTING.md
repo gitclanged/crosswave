@@ -1,0 +1,52 @@
+# Contributing
+
+Thank you for helping. [AGENTS.md](AGENTS.md) has the short list of rules. They apply to people and to coding agents.
+
+## Set up
+
+1. Install [rustup](https://rustup.rs). The right compiler and targets install themselves from `rust-toolchain.toml`.
+2. Install the Visual Studio C++ build tools with the x64, x86 and Arm64 compilers and a Windows SDK.
+3. Run `cargo xtask check`. It needs no firmware.
+
+To see the wallpaper, build its data from your own update file and start the app in a window:
+
+```powershell
+cargo xtask pack path\to\PS3UPDAT.PUP
+$env:CROSSWAVE_PACK = "target\wave.cwpack"
+cargo run -p crosswave-wallpaper -- --window 1280x720 --stats
+```
+
+## Tests with real firmware
+
+These variables switch on more tests. Without them, the tests print a message and pass.
+
+| Variable | Value |
+|---|---|
+| `CROSSWAVE_PUP` | An update file. Tests the whole way from the file to the pack. |
+| `CROSSWAVE_LINES_QRC` | An extracted `lines.qrc` |
+| `CROSSWAVE_LINES_DIR` | The unpacked content of `lines.qrc`. Tests the shader translator. |
+| `CROSSWAVE_PACK` | A pack. Tests the scene, and the app uses it instead of the installed one. |
+| `CROSSWAVE_WEBGL_BROWSER` | A Chromium-based browser. Compiles the GLSL shaders in it. |
+
+## Changes
+
+- Keep a pull request to one subject and explain why the change is needed.
+- Add a test that fails without the change, where that is possible.
+- Compare pictures before and after when you touch a shader: `--screenshot` always draws the same image for the same
+  arguments. For anything that changes the default look, say how you know that the console looks like that.
+- Measure before and after when you touch something that runs for every image. `--stats` writes the frame rate and
+  processor time to `%LOCALAPPDATA%\Crosswave\crosswave.log`, and
+  `cargo run --release -p crosswave-scene --example cost -- target\wave.cwpack` prints the cost of the simulation.
+- Write a [decision record](docs/adr/README.md) when you choose between real alternatives.
+- **Never add firmware files, or anything extracted from them, to an issue, a pull request or a test.** That includes
+  screenshots of textures and disassembly listings. A screenshot of the finished wallpaper is fine in an issue or a pull
+  request, but not as a file in the repository.
+
+## Releases
+
+Update the version in `Cargo.toml` and the [changelog](CHANGELOG.md), then push a tag such as `v1.2.3`. The release
+workflow builds the files, signs a statement of their origin and creates a draft release with that part of the changelog.
+Only publish files from there, so that everybody can check where they come from.
+
+After a change of the libraries, a test tells whether [their notices](THIRD-PARTY-NOTICES.md) are complete. It does not know
+the libraries inside Rust's standard library. Check those by hand when `rust-toolchain.toml` changes.

@@ -1,0 +1,33 @@
+[package]
+name = "crosswave-setup"
+description = "Per-user Windows installer and uninstaller for Crosswave."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+crosswave-assets = { path = "../../crates/crosswave-assets" }
+crosswave-scene = { path = "../../crates/crosswave-scene" }
+crosswave-ui = { path = "../../crates/crosswave-ui" }
+miniz_oxide = "0.9.1"
+windows = { version = "0.101.0", default-features = false, features = [
+  "std",
+  "Win32_Foundation",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Com",
+  "Win32_System_Console",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Registry",
+  "Win32_System_SystemInformation",
+  "Win32_System_Threading",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+miniz_oxide = "0.9.1"
+
+[lints]
+workspace = true

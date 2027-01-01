@@ -1,0 +1,18 @@
+[package]
+name = "xtask"
+description = "Build automation. Run with `cargo xtask`."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+crosswave-assets = { path = "../crates/crosswave-assets" }
+crosswave-core = { path = "../crates/crosswave-core" }
+crosswave-firmware = { path = "../crates/crosswave-firmware" }
+crosswave-rsx = { path = "../crates/crosswave-rsx" }
+sha2 = "0.11.0"
+
+[lints]
+workspace = true

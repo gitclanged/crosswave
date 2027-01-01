@@ -1,0 +1,7 @@
+<!-- Deliberately omit supportsAmbientMode. Requesting ambient wallpaper
+     without the system's signature permission can cause a SecurityException. -->
+<wallpaper xmlns:android="http://schemas.android.com/apk/res/android"
+    android:supportsMultipleDisplays="true"
+    android:description="@string/description"
+    android:thumbnail="@drawable/wave"
+    android:settingsActivity="app.crosswave.MainActivity" />

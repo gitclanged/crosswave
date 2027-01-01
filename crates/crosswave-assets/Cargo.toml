@@ -1,0 +1,15 @@
+[package]
+name = "crosswave-assets"
+description = "The asset pack Crosswave builds from a user's firmware file and loads at start-up."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+crosswave-firmware = { path = "../crosswave-firmware" }
+miniz_oxide = "0.9.1"
+
+[lints]
+workspace = true

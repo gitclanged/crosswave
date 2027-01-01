@@ -1,0 +1,40 @@
+# Build output
+/target/
+/dist/
+node_modules/
+/apps/android/.gradle/
+/apps/android/.kotlin/
+/apps/android/**/build/
+/apps/android/local.properties
+/apps/android/app/src/main/jniLibs/
+*.keystore
+*.jks
+*.p12
+*.apk
+*.aab
+
+# Firmware and anything derived from it must never enter the repository.
+*.PUP
+*.pup
+*.qrc
+*.qrcf
+*.sprx
+*.prx
+*.self
+*.elf
+*.fpo
+*.vpo
+*.cwpack
+*.rrc
+*.rrc.gz
+/fixtures-private/
+/wallpaper-engine/dist/
+
+# Local settings
+.claude/settings.local.json
+.env
+.vs/
+.idea/
+
+# Python
+__pycache__/

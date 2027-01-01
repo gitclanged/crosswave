@@ -1,0 +1,19 @@
+[package]
+name = "crosswave-android"
+description = "Android live wallpaper and update file importer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+crosswave-assets = { path = "../crosswave-assets" }
+crosswave-core = { path = "../crosswave-core" }
+crosswave-scene = { path = "../crosswave-scene" }
+
+[lints]
+workspace = true
