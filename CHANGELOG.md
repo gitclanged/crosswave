@@ -21,7 +21,8 @@ Versions before 1.0.0 were previews.
 - *My own colors* under *Colors come from* keeps your background colors while music plays.
 - **Android** (developer preview): colors from album art through notification access without reading notifications,
   **Save power without music** (about 60 images per second while calm, on at first), a color picker with hue,
-  saturation and hex code, and a full-screen or side-by-side preview.
+  saturation and hex code, and a preview that floats over the settings like a small copy of your home screen. Drag it
+  where you like, or tap it to see it full size.
 
 ### Changed
 

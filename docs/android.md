@@ -42,10 +42,12 @@ testing. Keep using the same signing key for updates.
    If a cloud provider cannot supply the file, save a local copy in Downloads and choose that copy.
 3. Tap **Set as wallpaper**. Choose where to use it in the system preview. The available choices depend on your phone.
 4. Open Crosswave again to adjust the picture. Changes appear in the preview and on the wallpaper. The preview has the
-   proportions of your screen, so the wave has the same size and place in both. On a phone it stays upright when you turn
-   the phone, as the home screen does. Tap it to see it on the whole screen. Double-tap a slider's number to restore its
-   default, or choose **Reset to** and the default from the slider's TalkBack actions. **Reset this page** also resets
-   controls hidden by the current mode. **Reset all settings** keeps your presets and the imported wave data.
+   proportions of your screen, so the wave has the same size and place in both. On an upright phone it floats over the
+   settings: drag or flick it out of the way, and it goes to the nearer side. On wide screens it stands beside them. On a
+   phone the picture stays upright when you turn the phone, as the home screen does. Tap it to see it on the whole screen.
+   Double-tap a slider's number to restore its default, or choose **Reset to** and the default from the slider's TalkBack
+   actions. **Reset this page** also resets controls hidden by the current mode. **Reset all settings** keeps your
+   presets and the imported wave data.
 
 A color that you pick counts at once and stays, however you leave the picker. **Undo** brings back the one from before.
 While the picker is open, the preview leaves the music out and shows the night for a color of the night. The two colors of
@@ -169,10 +171,10 @@ availability can vary with the software version and region. Try these only if ne
 
 ### Save a video for the theme picker
 
-Tap **Save a 5-second video of this look** to record a silent five-second MP4 loop with the current settings. You can
-rotate the phone or cancel while it saves. The finished video appears in **Movies/Crosswave**. Like other videos in
-Movies, it is visible to gallery apps and can remain after uninstalling Crosswave. No update file or asset pack is
-exported.
+At the end of any settings page, tap **Save a 5-second video of this look** to record a silent five-second MP4 loop with
+the current settings. You can rotate the phone or cancel while it saves. The finished video appears in
+**Movies/Crosswave**. Like other videos in Movies, it is visible to gallery apps and can remain after uninstalling
+Crosswave. No update file or asset pack is exported.
 
 When it is saved, **Open video** shows it in your gallery, which may offer to set it as wallpaper. The other way is in
 the phone's settings. Guides for OxygenOS 16 describe **Settings > Home screen, Lock screen & style > All Flux
@@ -254,7 +256,8 @@ Gradle alone can compile the Kotlin UI and run JVM tests without the NDK. Such a
 Use the xtask build for device testing.
 
 On a phone, test the system preview before import, file and pipe providers, cancellation, rotation, replacement after
-a bad download, color changes, TalkBack and simultaneous preview, home and lock engines. Change a color in the app, leave
+a bad download, color changes, TalkBack and simultaneous preview, home and lock engines. Drag, flick and tap the
+floating preview and come back from the large one, with the color picker and the keyboard open too. Change a color in the app, leave
 with the back gesture, and look for the old color on the way to the home screen. Compare landscape at the
 same month and hour with the desktop picture. Test folded and unfolded, power saver, sleep, wake and EGL recovery.
 Check frame timing at the panel's highest rate and with a cap. With Android's display of the refresh rate, check that it goes

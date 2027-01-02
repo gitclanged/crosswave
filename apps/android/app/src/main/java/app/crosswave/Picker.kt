@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
@@ -40,10 +41,12 @@ internal fun paint(rgb: Int) = Color(0xff000000.toInt() or rgb)
 /**
  * Takes the place of the settings and leaves the preview free, because that is where one sees what a colour does. Everything
  * counts at once, so there is nothing to confirm and nothing to lose. [tints] are the settings that change the colour after it
- * has been picked.
+ * has been picked. [covered] is how much of the lower end the floating preview may hide.
  */
 @Composable
-internal fun Picker(field: Control, tints: List<Control>, change: (String) -> Unit, untint: () -> Unit, close: () -> Unit) {
+internal fun Picker(
+    field: Control, tints: List<Control>, covered: Dp, change: (String) -> Unit, untint: () -> Unit, close: () -> Unit,
+) {
     val before = rememberSaveable { field.value }
     var colour by rememberSaveable(stateSaver = saver) { mutableStateOf(Hsv(0f, 0f, 0f).at(parseColour(field.value) ?: 0)) }
     var typed by rememberSaveable { mutableStateOf(field.value) }
@@ -58,8 +61,8 @@ internal fun Picker(field: Control, tints: List<Control>, change: (String) -> Un
     Surface(Modifier.fillMaxSize(), RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp), tonalElevation = 3.dp) {
         BoxWithConstraints {
             // What is left beside everything else. On a low screen the whole sheet scrolls.
-            val room = (maxHeight - 272.dp).coerceIn(120.dp, 360.dp)
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
+            val room = (maxHeight - 272.dp - covered).coerceIn(120.dp, 360.dp)
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp, 12.dp, 20.dp, 12.dp + covered),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(field.label, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)

@@ -183,6 +183,7 @@ private fun Saved(video: SavedVideo, phoneTips: Boolean, open: (Intent) -> Unit,
 }
 
 /** The preview and everything that changes it. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Studio(
     setup: Setup, model: Controls, phoneTips: Boolean, choose: () -> Unit, react: () -> Unit, open: (Intent) -> Unit,
@@ -190,6 +191,7 @@ private fun Studio(
     var page by rememberSaveable { mutableIntStateOf(0) }
     var picked by rememberSaveable { mutableStateOf<String?>(null) }
     var whole by rememberSaveable { mutableStateOf(false) }
+    val spot = rememberSaveable(stateSaver = spotSaver) { mutableStateOf(Spot(1f, 1f)) }
     val context = LocalContext.current
     val view = LocalView.current
     val window = LocalConfiguration.current
@@ -207,34 +209,41 @@ private fun Studio(
     }
     // Saving a video needs the graphics memory. An update file changes what there is to draw.
     val player = if (setup.progress != null) null else rememberPlayer(model.preview(picked))
-    val picture = @Composable { modifier: Modifier ->
-        Box(modifier) {
-            if (player != null && !whole) Preview(player, "Show the preview on the whole screen") { whole = true }
-        }
+    val small = @Composable { aside: CustomAccessibilityAction? ->
+        if (player != null && !whole) Preview(player, "Show the preview on the whole screen", aside) { whole = true }
     }
+    val picture = @Composable { modifier: Modifier -> Box(modifier) { small(null) } }
+    // On an upright phone the preview floats over the settings. The end of a page can be scrolled out from under it.
+    val mini = miniature(shape, window.screenWidthDp, window.screenHeightDp)
+    val covered = if (wide) 0.dp else mini.height + MARGIN * 2
     val trouble = player?.trouble?.collectAsState()?.value
-    val title = @Composable { Text("Crosswave", style = MaterialTheme.typography.titleLarge) }
-    val buttons = @Composable {
+    val title = @Composable { modifier: Modifier ->
+        Text("Crosswave", modifier, style = MaterialTheme.typography.titleLarge)
+    }
+    val wear = @Composable {
         Button(onClick = {
             open(Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).putExtra(
                 WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT, ComponentName(context, WaveService::class.java)
             ))
         }) { Text("Set as wallpaper") }
+    }
+    val unworn = @Composable {
         if (!setup.worn) Text("Your phone shows another wallpaper now. Changes only appear in this preview.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-        TextButton(onClick = {
-            val mode = view.display?.mode
-            if (mode != null) setup.record(mode.physicalWidth, mode.physicalHeight)
-            else setup.problem = "Couldn’t read the display size. Try again."
-        }) { Text("Save a 5-second video of this look") }
+    }
+    val record = {
+        val mode = view.display?.mode
+        if (mode != null) setup.record(mode.physicalWidth, mode.physicalHeight)
+        else setup.problem = "Couldn’t read the display size. Try again."
     }
     val beside = @Composable { modifier: Modifier ->
         Row(modifier, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             picture(Modifier.widthIn(max = 200.dp).aspectRatio(shape, matchHeightConstraintsFirst = true))
             Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                title()
-                buttons()
+                title(Modifier)
+                wear()
+                unworn()
             }
         }
     }
@@ -246,17 +255,17 @@ private fun Studio(
             val field = model.fields.find { it.key == picked }
             if (field != null) key(field.key) {
                 val tints = model.tints(field.key)
-                Picker(field, tints, { setup.edit(field.key, it) }, { setup.change { it.reset(tints) } }) { picked = null }
+                Picker(field, tints, covered, { setup.edit(field.key, it) }, { setup.change { it.reset(tints) } }) { picked = null }
             } else {
                 ScrollableTabRow(selectedTabIndex = model.groups.indexOf(group), edgePadding = 4.dp) {
                     model.groups.forEachIndexed { i, name ->
                         Tab(name == group, onClick = { page = i }, text = { Text(name) })
                     }
                 }
-                LazyColumn(state = list, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)) {
+                LazyColumn(state = list, contentPadding = PaddingValues(20.dp, 12.dp, 20.dp, 12.dp + covered)) {
                     if (model.picksColours(group) && model.musicColours) item { MusicColours { setup.edit(SOURCE, OWN) } }
                     items(model.page(group), key = { it.key }) { Setting(setup, model, it, react, open) { picked = it.key } }
-                    item { PageEnd(setup, model, group, phoneTips, choose, open) }
+                    item { PageEnd(setup, model, group, phoneTips, choose, record, open) }
                 }
             }
         }
@@ -269,19 +278,30 @@ private fun Studio(
             // A phone on its side has no height left for a picture between the title and the buttons.
             if (window.screenHeightDp < 480) beside(part)
             else Column(part, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                title()
+                title(Modifier)
                 picture(Modifier.weight(1f, fill = false).aspectRatio(shape))
-                buttons()
+                wear()
+                unworn()
             }
             settings(Modifier.weight(3f).fillMaxHeight())
-        } else Column(page) {
-            beside(Modifier.fillMaxWidth().height((window.screenHeightDp / 3).coerceIn(150, 320).dp)
-                .padding(horizontal = 16.dp, vertical = 8.dp))
-            settings(Modifier.weight(1f).fillMaxWidth())
+        } else {
+            Column(page) {
+                // However large the text is, more than half of the height stays for the settings.
+                Column(Modifier.heightIn(max = (window.screenHeightDp * 0.4f).dp).verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 8.dp), Arrangement.spacedBy(4.dp)) {
+                    FlowRow(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                        title(Modifier.align(Alignment.CenterVertically))
+                        wear()
+                    }
+                    unworn()
+                }
+                settings(Modifier.weight(1f).fillMaxWidth())
+            }
+            if (player != null && !whole) Floating(spot, mini, Modifier.safeDrawingPadding()) { small(it) }
         }
         if (whole && player != null) {
             BackHandler { whole = false }
-            Preview(player, "Close the large preview") { whole = false }
+            Preview(player, "Close the large preview", null) { whole = false }
         }
     }
 }
@@ -297,11 +317,14 @@ private fun rememberPlayer(text: String): Player {
 }
 
 @Composable
-private fun Preview(player: Player, action: String, tap: () -> Unit) {
+private fun Preview(player: Player, action: String, aside: CustomAccessibilityAction?, tap: () -> Unit) {
     Box {
         AndroidView(modifier = Modifier.fillMaxSize(), factory = {
             SurfaceView(it).apply {
                 holder.setFormat(android.graphics.PixelFormat.RGBA_8888)
+                // Compose can give it its size too late for Android to see it in the same frame. Without another one there
+                // would be no picture until something else on the screen moves.
+                addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ -> view.postInvalidateOnAnimation() }
                 holder.addCallback(object : SurfaceHolder.Callback {
                     override fun surfaceCreated(holder: SurfaceHolder) = Unit
                     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = player.show(holder)
@@ -310,7 +333,10 @@ private fun Preview(player: Player, action: String, tap: () -> Unit) {
             }
         })
         Box(Modifier.matchParentSize().clickable(onClickLabel = action, onClick = tap)
-            .semantics { contentDescription = "Live wallpaper preview" })
+            .semantics {
+                contentDescription = "Live wallpaper preview"
+                customActions = listOfNotNull(aside)
+            })
     }
 }
 
@@ -372,7 +398,8 @@ private fun MusicColours(keep: () -> Unit) {
 
 @Composable
 private fun PageEnd(
-    setup: Setup, model: Controls, group: String, phoneTips: Boolean, choose: () -> Unit, open: (Intent) -> Unit,
+    setup: Setup, model: Controls, group: String, phoneTips: Boolean, choose: () -> Unit, record: () -> Unit,
+    open: (Intent) -> Unit,
 ) {
     val context = LocalContext.current
     var resets by rememberSaveable { mutableStateOf<String?>(null) }
@@ -382,6 +409,7 @@ private fun PageEnd(
         TextButton(onClick = { resets = group }) { Text("Reset this page") }
         TextButton(onClick = { resets = "" }) { Text("Reset all settings") }
         TextButton(onClick = choose) { Text("Choose another update file") }
+        TextButton(onClick = record) { Text("Save a 5-second video of this look") }
         if (phoneTips) PhoneTips(open)
         Spacer(Modifier.height(16.dp))
         Text("Crosswave $version", style = MaterialTheme.typography.titleMedium)
