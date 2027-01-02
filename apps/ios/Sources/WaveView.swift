@@ -25,6 +25,8 @@ final class WaveLayerView: UIView {
     private var size = (width: GLint(0), height: GLint(0))
     private var loading = false
     private var closed = false
+    /// The state of the application says so too, but still does when iOS announces that the app comes back.
+    private var inBackground = UIApplication.shared.applicationState == .background
     private let calendar = Calendar(identifier: .gregorian)
 
     override class var layerClass: AnyClass { CAEAGLLayer.self }
@@ -45,7 +47,7 @@ final class WaveLayerView: UIView {
         center.addObserver(
             self, selector: #selector(hide), name: UIApplication.didEnterBackgroundNotification, object: nil)
         center.addObserver(
-            self, selector: #selector(show), name: UIApplication.willEnterForegroundNotification, object: nil)
+            self, selector: #selector(comeBack), name: UIApplication.willEnterForegroundNotification, object: nil)
         center.addObserver(
             self, selector: #selector(powerChanged), name: .NSProcessInfoPowerStateDidChange, object: nil)
     }
@@ -89,9 +91,9 @@ final class WaveLayerView: UIView {
     }
 
     /// Fits the buffers to the layer and starts to draw. Does nothing until all of it is there.
-    @objc private func show() {
+    private func show() {
         guard let context, let player, window != nil, !closed, bounds.width > 0, bounds.height > 0,
-            UIApplication.shared.applicationState != .background
+            !inBackground
         else { return }
         EAGLContext.setCurrent(context)
         guard fit(context) else { return fail("No buffer for the screen") }
@@ -151,6 +153,7 @@ final class WaveLayerView: UIView {
 
     /// iOS ends apps that use the graphics chip in the background.
     @objc private func hide() {
+        inBackground = true
         // If the player is still being made, this waits for it.
         loader.sync {}
         link?.invalidate()
@@ -159,6 +162,11 @@ final class WaveLayerView: UIView {
         crosswave_player_stop(player)
         EAGLContext.setCurrent(context)
         glFinish()
+    }
+
+    @objc private func comeBack() {
+        inBackground = false
+        show()
     }
 
     @objc private func powerChanged() {
