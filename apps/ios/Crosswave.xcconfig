@@ -13,6 +13,9 @@ ARCHS = arm64
 SWIFT_VERSION = 5.0
 CODE_SIGN_STYLE = Automatic
 
+// Decision 0013 says why it is OpenGL ES. The warnings would hide others.
+OTHER_SWIFT_FLAGS = $(inherited) -Xcc -DGLES_SILENCE_DEPRECATION
+
 // The Rust library. Xcode's sandbox would keep Cargo from its own folders.
 ENABLE_USER_SCRIPT_SANDBOXING = NO
 SWIFT_OBJC_BRIDGING_HEADER = $(SRCROOT)/../../crates/crosswave-ios/include/crosswave.h

@@ -98,7 +98,7 @@ final class WaveLayerView: UIView {
         let saver = ProcessInfo.processInfo.isLowPowerModeEnabled
         crosswave_player_start(player, "", saver, size.width, size.height)
         if link == nil {
-            let link = CADisplayLink(target: self, selector: #selector(draw(_:)))
+            let link = CADisplayLink(target: self, selector: #selector(refresh(_:)))
             // The wave moves slowly. Like on other phones, 60 images per second are enough without music.
             link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
             link.add(to: .main, forMode: .common)
@@ -126,16 +126,16 @@ final class WaveLayerView: UIView {
         return glCheckFramebufferStatus(GLenum(GL_FRAMEBUFFER)) == GLenum(GL_FRAMEBUFFER_COMPLETE)
     }
 
-    @objc private func draw(_ link: CADisplayLink) {
+    @objc private func refresh(_ link: CADisplayLink) {
         guard let context, let player else { return }
         EAGLContext.setCurrent(context)
         let now = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: .now)
         let date = (now.year ?? 0) * 10000 + (now.month ?? 1) * 100 + (now.day ?? 1)
         let second = (now.hour ?? 0) * 3600 + (now.minute ?? 0) * 60 + (now.second ?? 0)
-        let refresh = link.targetTimestamp - link.timestamp
+        let interval = link.targetTimestamp - link.timestamp
         let answer = crosswave_player_draw(
             player, framebuffer, UInt64(link.targetTimestamp * 1e9), Int32(date), Int32(second),
-            refresh > 0 ? Float(1 / refresh) : 60)
+            interval > 0 ? Float(1 / interval) : 60)
         guard answer == 1 else {
             if answer < 0 { fail("") }
             return
