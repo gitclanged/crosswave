@@ -65,8 +65,9 @@ the Workshop.** The [user guide](docs/user-guide.md#wallpaper-engine) has the de
 
 ## Android
 
-There is also an Android live wallpaper for developers to build. It is a preview that has run on one phone so far, and it is not
-part of the releases. See [Crosswave for Android](docs/android.md).
+There is also an Android live wallpaper, `crosswave-<version>-android.apk` in the [latest
+release](../../releases/latest). It needs Android 10 or later on a 64-bit Arm phone, and your own `PS3UPDAT.PUP`. It is
+a preview that has run on one phone so far. See [Crosswave for Android](docs/android.md#install).
 
 ## Legal
 

@@ -50,7 +50,10 @@ These variables switch on more tests. Without them, the tests print a message an
 Update the version in `Cargo.toml`, `Cargo.lock` and `apps/android/app/build.gradle.kts`, and the
 [changelog](CHANGELOG.md), then push a tag such as `v1.2.3`. The release
 workflow builds the files, signs a statement of their origin and creates a draft release with that part of the changelog.
-Only publish files from there, so that everybody can check where they come from.
+Only publish the files for Windows from there, so that everybody can check where they come from.
+
+The workflow does not have the key for the Android app. Check out the tag, build the app with that key as [Crosswave
+for Android](docs/android.md#build) says, add its line to `SHA256SUMS`, and upload both to the draft.
 
 After a change of the libraries, a test tells whether [their notices](THIRD-PARTY-NOTICES.md) are complete. It does not know
 the libraries inside Rust's standard library. Check those by hand when `rust-toolchain.toml` changes.

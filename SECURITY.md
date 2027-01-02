@@ -23,13 +23,22 @@ within a week. Only the latest release gets fixes.
   album art for the current song (with *Album art*), the paths of programs that have a window, and Windows' own list
   of games (with *Suspend while gaming*). It also reads the names and sizes of your displays and writes down, only on
   your PC, the name of a display with settings of its own and, in its log, the name of your graphics card.
-- **The Android app**, a preview that is not part of the releases. It has no Internet permission. Android's microphone
-  permission lets it follow the sound that the phone plays, never the microphone, and notification access lets it read
-  the album art and whether a player is paused, never notifications. It saves none of that.
+- **The Android app**, a preview. It has no Internet permission. Android's microphone permission lets it follow the sound
+  that the phone plays, never the microphone, and notification access lets it read the album art and whether a player is
+  paused, never notifications. It saves none of that.
 
 Setup verifies the update file's own checksums. They detect damage, not manipulation, because their keys are public.
 
 ## Releases
 
-The programs are not signed with a Windows certificate. Each release has `SHA256SUMS` and a provenance statement from
-GitHub Actions: `gh attestation verify crosswave-<version>-windows-setup.exe --repo gitclanged/crosswave`.
+The programs for Windows are not signed with a Windows certificate. Each release has `SHA256SUMS` and a provenance
+statement from GitHub Actions:
+`gh attestation verify crosswave-<version>-windows-setup.exe --repo gitclanged/crosswave`.
+
+The Android app is built and signed on the maintainer's PC, so that the key never leaves it. It is in `SHA256SUMS`, but
+has no provenance statement. `apksigner verify --print-certs crosswave-<version>-android.apk` must show a certificate
+for `CN=Crosswave` with this SHA-256 digest:
+
+```text
+577143f0eeff72b91bcb67814b79710393b06b83d245be2f93305b2a5af6dacd
+```

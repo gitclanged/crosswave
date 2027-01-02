@@ -126,5 +126,11 @@ mod tests {
             let web = name.starts_with("wasm") || name.starts_with("js-") || name.starts_with("web-");
             assert!(notices.contains(name) || web || TOOLS.contains(&name), "{name}");
         }
+        // Gradle's list only has the libraries that the app asks for, so their families have to do.
+        let gradle = fs::read_to_string(root().join("apps/android/gradle/libs.versions.toml")).unwrap();
+        for line in gradle.lines().filter(|line| line.contains("module = ") && !line.starts_with("junit")) {
+            let group = line.split('"').nth(1).and_then(|module| module.split(':').next()).unwrap();
+            assert!(group.starts_with("androidx.") || notices.contains(&format!("`{group}`")), "{group}");
+        }
     }
 }

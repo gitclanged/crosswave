@@ -19,10 +19,10 @@ Versions before 1.0.0 were previews.
   narrow and vertical displays.
 - **Twist** turns the wave into slow, uneven loops. Leave it at 0 for the original wave.
 - *My own colors* under *Colors come from* keeps your background colors while music plays.
-- **Android** (developer preview): colors from album art through notification access without reading notifications,
-  **Save power without music** (about 60 images per second while calm, on at first), a color picker with hue,
-  saturation and hex code, and a preview that floats over the settings like a small copy of your home screen. Drag it
-  where you like, or tap it to see it full size.
+- **Android** (preview): the app is now among the downloads. New in it are colors from album art through notification
+  access without reading notifications, **Save power without music** (about 60 images per second while calm, on at
+  first), a color picker with hue, saturation and hex code, and a preview that floats over the settings like a small
+  copy of your home screen. Drag it where you like, or tap it to see it full size.
 
 ### Changed
 
@@ -56,9 +56,12 @@ Versions before 1.0.0 were previews.
 - `windows-portable` runs the app without setup. Take `x64` for most PCs and `arm64` for those with a Snapdragon or another
   Arm processor.
 - `wallpaper-engine-setup` only makes the wallpaper for Wallpaper Engine and doesn't install the app.
+- `android` is the live wallpaper for phones with Android 10 or later and a 64-bit Arm processor. It is a preview that
+  has run on one phone so far.
+  [Crosswave for Android](https://github.com/gitclanged/crosswave/blob/main/docs/android.md#install) says how to install it.
 
-You need `PS3UPDAT.PUP` from PlayStation on first install. The programs are not signed, so Windows may warn about them.
-`SHA256SUMS` lists their checksums.
+You need `PS3UPDAT.PUP` from PlayStation on first install. The programs for Windows are not signed, so Windows may warn
+about them. Android may warn too, because the app does not come from a store. `SHA256SUMS` lists all checksums.
 
 ## [1.0.0] - 2027-01-01
 

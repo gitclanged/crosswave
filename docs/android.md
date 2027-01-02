@@ -3,10 +3,26 @@
 > **A preview.** It runs on one OnePlus phone. Other phones have not been tried, and most of the list under
 > [Checks](#checks) is still to do.
 
-Crosswave needs Android 10 or later, a live wallpaper picker and OpenGL ES 3.0. Each person supplies their own update
-file. The APK contains no firmware or extracted artwork.
+Crosswave needs Android 10 or later on a 64-bit Arm phone, a live wallpaper picker and OpenGL ES 3.0. Each person supplies
+their own update file. The APK contains no firmware or extracted artwork.
 
-## Build and install
+## Install
+
+1. On the phone, download `crosswave-<version>-android.apk` from the [latest release](../../../releases/latest).
+2. Open the file. Android asks whether your browser or file manager may install apps, and may warn that it does not
+   know this one. [SECURITY.md](../SECURITY.md#releases) says how to check the download.
+3. Open Crosswave and go on with [Set the wallpaper](#set-the-wallpaper).
+
+Google is introducing a rule that apps must come from developers who have registered with their identity. It began in
+Brazil, Indonesia, Singapore and Thailand in September 2026, and other countries follow. Crosswave is not registered.
+Where the rule applies, a phone only installs it after the longer way that Android offers for such apps, or through
+`adb install`.
+
+An update installs over the earlier version and keeps your settings. That only works between apps that are signed with
+the same key: uninstall a copy that you have built yourself before you install one from a release, and the other way
+around. Uninstalling removes your settings, your presets and the imported wave data.
+
+## Build
 
 From a checkout with Rust, JDK 21, the Android SDK (platform 35 and Build Tools 35.0.0) and an Android NDK, run
 
@@ -31,7 +47,8 @@ resources. Packaging alone does not run lint.
 For distribution, set `CROSSWAVE_KEYSTORE` to the full path of an existing keystore and supply
 `CROSSWAVE_STORE_PASSWORD`, `CROSSWAVE_KEY_ALIAS` and `CROSSWAVE_KEY_PASSWORD` through the environment.
 Keep all four out of the repository. With any missing, Gradle warns and uses the existing Android debug key for local
-testing. Keep using the same signing key for updates.
+testing. Keep using the same signing key for updates. Everybody can read the name in the certificate of an app, so do not
+put your own there unless you want it to be public.
 
 ## Set the wallpaper
 
