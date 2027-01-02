@@ -4,7 +4,7 @@ use crosswave_core::{
     settings::{DESCRIPTORS, Kind, MUSIC_MANUAL, Settings},
 };
 use std::{
-    fs, io,
+    ops::Deref,
     path::{Path, PathBuf},
     rc::Rc,
 };
@@ -24,25 +24,27 @@ pub struct Rows {
     pub index: usize,
 }
 
+/// The panel uses the current list. An export needs to be able to read a newer copy from the same file.
+#[derive(Debug, PartialEq)]
+pub struct PresetFile {
+    pub path: PathBuf,
+    data: Presets,
+}
+
+impl Deref for PresetFile {
+    type Target = Presets;
+
+    fn deref(&self) -> &Presets {
+        &self.data
+    }
+}
+
 pub struct Library {
-    path: PathBuf,
-    presets: Presets,
+    presets: PresetFile,
     /// Drop-down lists need their labels for as long as the program runs. The few bytes of a new name stay in memory.
     names: Vec<&'static str>,
     /// For people: why the last change did not work.
     pub problem: Option<String>,
-}
-
-fn read(path: &Path) -> io::Result<Presets> {
-    let text = match fs::read_to_string(path) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Presets::default()),
-        text => text?,
-    };
-    let (presets, problems) = Presets::from_text(&text);
-    for problem in problems {
-        crate::log!("presets.ini {problem}");
-    }
-    Ok(presets)
 }
 
 /// The names of the modes, in the order of their values.
@@ -58,19 +60,24 @@ impl Library {
     /// Opens `presets.ini` in the folder of the settings file. It only exists once there is a preset.
     pub fn open(settings: &Path) -> Self {
         let path = settings.with_file_name("presets.ini");
-        let mut library = Self { path, presets: Presets::default(), names: Vec::new(), problem: None };
+        let mut library =
+            Self { presets: PresetFile { path, data: Presets::default() }, names: Vec::new(), problem: None };
         library.load();
         library
     }
 
     fn load(&mut self) -> bool {
-        let result = read(&self.path);
-        let problem = result.as_ref().err().map(|e| format!("presets.ini cannot be read, so it stays as it is. {e}"));
-        if let Ok(presets) = result {
-            self.presets = presets;
-            self.intern();
+        match crosswave_export::read_presets(&self.presets.path) {
+            Ok((presets, problems)) => {
+                for issue in problems {
+                    crate::log!("presets.ini {issue}");
+                }
+                self.presets.data = presets;
+                self.intern();
+                self.report(None)
+            }
+            Err(e) => self.report(Some(format!("{} {}", e.message, e.details))),
         }
-        self.report(problem)
     }
 
     fn report(&mut self, problem: Option<String>) -> bool {
@@ -89,7 +96,7 @@ impl Library {
         }
     }
 
-    pub fn presets(&self) -> &Presets {
+    pub fn presets(&self) -> &PresetFile {
         &self.presets
     }
 
@@ -99,13 +106,17 @@ impl Library {
         if !self.load() {
             return false;
         }
-        let mut presets = self.presets.clone();
+        let mut presets = self.presets.data.clone();
         change(&mut presets);
-        if presets != self.presets {
-            if let Err(e) = crate::config::write(&self.path, &presets.to_text()) {
+        if presets != self.presets.data {
+            let text = presets.to_text();
+            if let Err(message) = Presets::check_file(&text) {
+                return self.report(Some(message.to_owned()));
+            }
+            if let Err(e) = crate::config::write(&self.presets.path, &text) {
                 return self.report(Some(format!("presets.ini cannot be written, so nothing has changed. {e}")));
             }
-            self.presets = presets;
+            self.presets.data = presets;
             self.intern();
         }
         true
@@ -145,6 +156,7 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     fn folder(name: &str) -> PathBuf {
         let dir = PathBuf::from(env!("OUT_DIR")).join(name);
@@ -176,6 +188,20 @@ mod tests {
         assert_eq!(list.rows[list.index], Row::Mode(5));
         // It is there again in the next window.
         assert_eq!(Library::open(&path).presets(), library.presets());
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_large_file_is_never_silently_replaced() {
+        let path = folder("library-limit");
+        let file = path.with_file_name("presets.ini");
+        for text in ["[Mine]\n".repeat(1001), "#".repeat((1 << 20) + 1)] {
+            fs::write(&file, &text).unwrap();
+            let mut library = Library::open(&path);
+            assert!(!library.change(|p| p.save("New", &Settings::default())));
+            assert!(library.problem.unwrap().contains("1 MiB"));
+            assert_eq!(fs::read_to_string(&file).unwrap(), text);
+        }
         fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 

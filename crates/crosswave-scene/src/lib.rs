@@ -10,6 +10,7 @@ mod background;
 mod births;
 mod camera;
 mod colors;
+mod edges;
 mod glow;
 pub mod import;
 mod music;
@@ -17,9 +18,12 @@ pub mod pass;
 mod shader;
 mod show;
 mod textures;
+pub mod timing;
+mod twist;
 pub mod views;
 
 use std::fmt;
+use std::sync::Arc;
 
 use crosswave_assets::Assets;
 use crosswave_core::clock::{LocalTime, look_at, smoothstep};
@@ -27,7 +31,7 @@ use crosswave_core::cloth::NODES;
 use crosswave_core::cloth::{POINTS, STRANDS};
 use crosswave_core::music::Levels;
 use crosswave_core::params::{Dust, Library, Look, Mode};
-use crosswave_core::settings::{MUSIC_MANUAL, Settings};
+use crosswave_core::settings::{MUSIC_MANUAL, Rgb, Settings};
 use crosswave_core::sparkles::{self, Sparkles};
 use crosswave_core::surface::{self, MESH};
 use crosswave_core::trace::{self, Range};
@@ -37,13 +41,21 @@ use crosswave_rsx::CgProgram;
 
 use background::{Fading, Moment};
 use births::Bent;
-use camera::Placement;
+use camera::{Framing, Placement};
 use pass::{
     Blend, Draw, Format, Frame, Language, Output, Pass, Program, ProgramId, Size, Texture, TextureId, Upload, Vec4,
     Wrap,
 };
 use shader::{Linked, Part, link};
 use show::{MOVES, Show, Swarm};
+use twist::Twist;
+
+/// The text of a file in `glue`, in the short form that the build script makes.
+macro_rules! glue {
+    ($name:literal) => {
+        include_str!(concat!(env!("OUT_DIR"), "/", $name))
+    };
+}
 
 /// The asset pack lacks something or holds something unexpected.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -105,15 +117,27 @@ impl View<'_> {
         if self.settings.quarter_turns() % 2 == 1 { (self.height, self.width) } else { (self.width, self.height) }
     }
 
+    /// As the wave fills more of a portrait screen, keep the short side's detail along the
+    /// strands but spread the rows over the longer curves. Only the wave needs this budget.
+    fn wave_height(&self) -> u32 {
+        let (width, height) = self.upright();
+        if width >= height || self.settings.tall_fill == 0.0 {
+            return height;
+        }
+        // More of the ribbon enters the frame early in the zoom. Ease the row count toward
+        // a square a little faster to cover that extra work, keeping full detail across it.
+        let scale = self.settings.portrait_scale(width, height);
+        let coverage = scale + 0.5 * self.settings.tall_fill * (1.0 - scale);
+        (width as f32 / coverage).round() as u32
+    }
+
     /// The size of a texture.
     pub fn size_of(&self, size: Size) -> (u32, u32) {
         let (width, height) = self.upright();
         match size {
             Size::Fixed(width, height) => (width, height),
             Size::Wave => {
-                // Direct3D 11 has no larger textures.
-                let scale = self.settings.render_scale.max(0.1);
-                [width, height].map(|side| ((side as f32 * scale).ceil() as u32).clamp(1, 16_384)).into()
+                crosswave_core::desk::wave_size([width, self.wave_height()], self.settings.render_scale).into()
             }
             Size::Afterglow if !self.has_afterglow() => (1, 1),
             // Soft light needs no more, whatever the display has.
@@ -122,7 +146,8 @@ impl View<'_> {
         }
     }
 
-    /// The sizes that change with the output and its settings. The front end needs new drawn textures when they do.
+    /// The sizes that change with the output and its settings: of the wave and of its afterglow. The front end needs new
+    /// drawn textures when they do. While the second one stays the same, the textures of that size have to keep their content.
     pub fn drawn_sizes(&self) -> [(u32, u32); 2] {
         [Size::Wave, Size::Afterglow].map(|size| self.size_of(size))
     }
@@ -207,6 +232,7 @@ pub struct Scene {
     programs: Programs,
     textures: Vec<Texture>,
     ids: Textures,
+    edges: std::sync::Arc<edges::Edges>,
     now: LocalTime,
     look: Option<Look>,
     /// Elapsed seconds of the start-up, from the dark look to the bright one.
@@ -215,6 +241,8 @@ pub struct Scene {
     /// Degrees that the colour cycle has turned.
     turn: f32,
     wave: Wave,
+    /// Drawing a past moment only needs its control net and clock, never another running cloth.
+    recorded: Option<Box<(crosswave_core::wave::Net, f64)>>,
     music: Option<music::Music>,
     show: Show,
     colours: colors::Colours,
@@ -227,13 +255,13 @@ pub struct Scene {
     aspect: f32,
     /// Whether nothing has been drawn since the last step.
     fresh: bool,
-    sparkles: Sparkles,
+    sparkles: Arc<Sparkles>,
     /// More of them while music plays. They have a pool of their own, so that the console's return unchanged.
-    sparks: Option<Box<Sparkles>>,
+    sparks: Option<Arc<Sparkles>>,
     /// Sparkle steps that are due, as a fraction below 1 after each image.
     pending: f32,
-    /// The amount that the texture holds and the number that it comes to, unless the sparkles have moved since.
-    dust: Option<(f32, u32)>,
+    /// Amount and spread in the texture and the number they come to, unless the sparkles have moved since.
+    dust: Option<([f32; 2], u32)>,
     /// Whether the texture holds the present wave.
     net: bool,
     /// Whether the texture holds the present form of the sound.
@@ -246,6 +274,7 @@ impl Scene {
         let library = library(assets)?;
         let (linked, programs) = programs(assets, language)?;
         let (textures, ids) = textures(assets)?;
+        let edges = edges::Edges::new(console(assets, BACKGROUND)?, &textures[..2 * textures::MONTHS]);
         let now = LocalTime::new(2000, 1, 1, 12.0);
         let day = *library.look(Mode::Day);
         Ok(Self {
@@ -258,12 +287,14 @@ impl Scene {
             programs,
             textures,
             ids,
+            edges: edges.into(),
             now,
             look: None,
             intro: None,
             sky: Fading::default(),
             turn: 0.0,
             wave: Wave::new(&day.line, Shape { height: 1.0, thickness: 1.0 }),
+            recorded: None,
             music: None,
             show: Show::default(),
             colours: colors::Colours::default(),
@@ -272,7 +303,7 @@ impl Scene {
             middle: 0.0,
             aspect: 16.0 / 9.0,
             fresh: true,
-            sparkles: Sparkles::default(),
+            sparkles: Arc::default(),
             sparks: None,
             pending: 0.0,
             dust: None,
@@ -315,7 +346,7 @@ impl Scene {
             self.look = None;
             self.sky = Fading::default();
         }
-        if !colors::Colours::enabled(&settings) {
+        if !settings.music_may_color() {
             self.colours.reset();
         }
         if !settings.use_cover() {
@@ -326,9 +357,7 @@ impl Scene {
             self.sparks = None;
         }
         if !settings.music_enabled {
-            self.music = None;
-            self.show = Show::default();
-            self.swarm = [Swarm::REST; 2];
+            self.end_show();
             if settings.sparkle_speed == 0.0 {
                 // They only burn down while they move.
                 self.sparks = None;
@@ -347,12 +376,24 @@ impl Scene {
         self.outputs = outputs;
     }
 
+    /// The wave and the sparkles are as if no music had ever played.
+    fn end_show(&mut self) {
+        self.music = None;
+        self.show = Show::default();
+        self.swarm = [Swarm::REST; 2];
+    }
+
     /// The next image draws and uploads everything again. Needed after the front end has lost its textures.
     pub fn forget_textures(&mut self) {
+        self.forget_uploads();
+        self.outputs.clear();
+    }
+
+    /// The next image needs fresh data after drawing another moment into the same upload textures.
+    pub fn forget_uploads(&mut self) {
         self.dust = None;
         self.net = false;
         self.trace = false;
-        self.outputs.clear();
     }
 
     /// Forgets all outputs except the first `count`.
@@ -394,7 +435,7 @@ impl Scene {
         if self.colours.cover.is_some() && (self.playing || heard.level > 0.05 || !self.colours.active()) {
             colors::Cover::advance(&mut self.colours.cover, seconds);
         }
-        if colors::Colours::enabled(&self.settings) {
+        if self.settings.music_may_color() {
             let (tension, playing) = (self.show.tension(), self.playing);
             let heard = colors::Heard { part: colours, whole: heard, drop, tension, playing };
             self.colours.advance(seconds, &heard, &self.directed);
@@ -458,17 +499,15 @@ impl Scene {
         let dust = Dust { gravity: look.dust.gravity + DRIFT * self.settings.sparkle_drift, ..look.dust };
         let mut music = self.music.take();
         let births = music.as_mut().map_or(0, |music| music.births());
-        // Sparkles come from the wave that one sees, not from the one that music has bent out of its shape.
-        let bent = music.as_ref().and_then(|music| {
-            let moves = self.show.moves(music.plain(), &self.directed);
-            Bent::new(&net, music, &self.show, moves, (self.middle, self.aspect))
-        });
+        // Only the birthplace turns with the cloth. Once airborne a sparkle keeps its own course.
+        let bent =
+            Bent::new(&net, music.as_ref(), &self.show, &self.directed, (self.middle, self.aspect), self.twist());
         let surface = |column: usize, row: usize| surface::vertex(&net, column, row);
         let place = |bounces: bool| {
             let bent = bent.as_ref();
             move |column: usize, row: usize| bent.map(|bent| bent.place(column, row, bounces))
         };
-        self.sparkles.step(&dust, amount, always, camera::VIEW, &surface, &place(true));
+        Arc::make_mut(&mut self.sparkles).step(&dust, amount, always, camera::VIEW, &surface, &place(true));
         self.step_sparks(births, &dust, &net, music.as_ref(), &place(false));
         self.music = music;
         self.dust = None;
@@ -514,7 +553,7 @@ impl Scene {
             let [right, top] = spun.place(place);
             ([x + (right - across) * clip[3] / width, y + (top - up) * clip[3] / height, z], lift)
         };
-        sparks.throw(&dust, births, camera::VIEW, &crest, shown);
+        Arc::make_mut(sparks).throw(&dust, births, camera::VIEW, &crest, shown);
         if sparks.is_empty() {
             self.sparks = None;
         }
@@ -522,6 +561,32 @@ impl Scene {
 
     fn look(&self) -> Look {
         self.look.unwrap_or(*self.library.look(Mode::Day))
+    }
+
+    /// What decides how the sky looks at this time, if the settings leave that to the clock and the calendar.
+    fn moment(&self, now: &LocalTime) -> Moment {
+        let season = self.settings.fixed_month().map_or_else(|| background::season(now), |month| month as f32 - 1.0);
+        Moment { hour: self.settings.fixed_hour().unwrap_or(now.hour), season }
+    }
+
+    /// The colours at the top and the bottom of a calm picture at this time, without what the wave, its glow and the music add.
+    /// The front end does not have to read anything back. The colours of a month take a fraction of a millisecond.
+    pub fn background_colours(&self, now: LocalTime) -> [Rgb; 2] {
+        self.background_colours_for(now, (16, 9))
+    }
+
+    /// The same colors for a particular upright display, taking its crop into account.
+    pub fn background_colours_for(&self, now: LocalTime, size: (u32, u32)) -> [Rgb; 2] {
+        let settings = &Settings { hue_shift: self.settings.hue_shift + self.turn, ..self.settings.clone() };
+        let moment = self.moment(&now);
+        if settings.custom_colors() {
+            return background::own_colors(settings, [(moment, 1.0)].into_iter()).map(|color| {
+                let [r, g, b, _] = background::adjust(settings, color);
+                Rgb([r, g, b])
+            });
+        }
+        let crop = Framing::new(settings, size, 1.0).amount;
+        self.edges.colours(settings, &look_at(&self.library, moment.hour), moment, crop)
     }
 
     fn advance_look(&mut self, seconds: f32) {
@@ -537,11 +602,9 @@ impl Scene {
             }
         }
         // The console shows its start-up at ten in the morning.
-        let clock = self.settings.fixed_hour().unwrap_or(self.now.hour);
-        let hour = if self.intro.is_some() { 10.0 } else { clock };
-        let season =
-            self.settings.fixed_month().map_or_else(|| background::season(&self.now), |month| month as f32 - 1.0);
-        self.sky.advance(seconds, Moment { hour, season }, &present, started);
+        let clock = self.moment(&self.now);
+        let hour = if self.intro.is_some() { 10.0 } else { clock.hour };
+        self.sky.advance(seconds, Moment { hour, ..clock }, &present, started);
         self.look = Some(match (self.intro, self.look) {
             (Some(_), None) => *self.library.look(Mode::ColdBoot1),
             // The console removes one percent of the distance per image.
@@ -554,6 +617,12 @@ impl Scene {
 
     /// Describes one image.
     pub fn frame(&mut self, view: &View<'_>) -> Frame {
+        self.region(view, [0., 0., 1., 1.])
+    }
+
+    /// Crop the finished picture, including the sparkles. The wave, all its light and the camera still see the
+    /// entire desk. Fractions are measured from the top left of the rotated picture.
+    pub fn region(&mut self, view: &View<'_>, [x, y, w, h]: Vec4) -> Frame {
         let look = self.look();
         let mut frame = Frame::default();
         let settings = view.settings;
@@ -561,8 +630,11 @@ impl Scene {
         if self.outputs.len() <= view.output {
             self.outputs.resize(view.output + 1, Drawn::default());
         }
-        let Drawn { slow_parts, wave, afterglow, fine, .. } =
-            Some(self.outputs[view.output]).filter(|o| o.sizes == sizes).unwrap_or_default();
+        let Drawn { slow_parts, wave, afterglow, fine, .. } = match self.outputs[view.output] {
+            drawn if drawn.sizes == sizes => drawn,
+            // The next image cannot draw the light again, and its textures stay when only the wave gets finer or coarser.
+            drawn => Drawn { afterglow: drawn.afterglow.filter(|_| drawn.sizes[1] == sizes[1]), ..Drawn::default() },
+        };
         let reuse = slow_parts.is_some_and(|age| age < SLOW_PARTS);
         if std::mem::take(&mut self.fresh) {
             // Displays that share a show also share the sparkles, so the first one decides.
@@ -573,9 +645,10 @@ impl Scene {
         // Until the background is drawn again, show the one that has been drawn.
         let fine = if reuse { fine } else { self.colours.active() };
         let background = if fine { self.ids.fine_background } else { self.ids.background };
+        let framing = self.framing(view, &look);
         self.outputs[view.output] = Drawn { sizes, slow_parts, wave: true, afterglow, fine };
         if !reuse {
-            self.background(view, &look, background, &mut frame);
+            self.background(view, &look, background, framing, &mut frame);
         }
         if !self.trace
             && let Some(data) = self.music.as_ref().and_then(|music| music.sheet())
@@ -584,22 +657,27 @@ impl Scene {
             frame.uploads.push(Upload { texture: self.ids.trace, data });
         }
         if settings.wave_enabled && !wave {
-            self.wave(view, &look, &mut frame);
+            self.wave(view, &look, framing, &mut frame);
         }
-        let afterglow =
-            (view.has_afterglow() && self.show.leaves_light(&self.directed)).then(|| self.afterglow(view, &mut frame));
+        let afterglow = (view.has_afterglow() && self.show.leaves_light(&self.directed))
+            .then(|| self.afterglow(view, framing, &mut frame));
         let mut light = self.light(settings, &look);
         if settings.glare > 0.0 && !reuse {
             self.glow(settings, &look, light, background, &mut frame);
         }
         // Half a texel of the wave, but never less than a quarter of a pixel, so that the reads cover the whole pixel.
         let apart = 0.5 / settings.render_scale.min(2.0);
-        let (width, height) = view.upright();
+        let (width, _) = view.upright();
+        let height = view.wave_height();
         // The console adds its glow upside down. Nobody can see that with its dark pictures. Brighter ones would get a
         // ghost of the wave, so whatever the user adds to the original glows in the right place.
         let Settings { glare, brightness, .. } = *settings;
         let plain = self.music.as_ref().map_or(1.0, |music| music.plain());
-        let original = if settings.custom_colors() || brightness > 1.0 { 0.0 } else { glare.min(1.0) * plain };
+        let original = if settings.custom_colors() || brightness > 1.0 {
+            0.0
+        } else {
+            glare.min(1.0) * plain * (1. - settings.wave_twist.min(1.))
+        };
         let mut effects = [glare - original, apart / width.max(1) as f32, apart / height.max(1) as f32, original];
         if let Some(music) = &self.music {
             music.light(&mut light, &mut effects, glare);
@@ -613,7 +691,8 @@ impl Scene {
             textures.push(texture);
         }
         let own = &own[..if afterglow.is_some() { own.len() } else { 4 }];
-        let uniforms = self.linked[program].uniforms(|_| None, &[camera::rotation(settings)], own);
+        let crop = [w, h, 2. * x + w - 1., 1. - 2. * y - h];
+        let uniforms = self.linked[program].uniforms(|_| None, &[camera::rotation(settings), crop], own);
         frame.passes.push(Pass {
             program,
             output: Output::Screen,
@@ -624,7 +703,7 @@ impl Scene {
             textures,
         });
         if settings.sparkles_enabled && settings.sparkle_brightness > 0.0 {
-            self.draw_sparkles(view, &look.dust, &mut frame);
+            self.draw_sparkles(view, &look.dust, crop, framing, &mut frame);
         }
         frame
     }
@@ -642,29 +721,45 @@ impl Scene {
         }
     }
 
+    fn framing(&self, view: &View<'_>, look: &Look) -> Framing {
+        let plain = self.music.as_ref().map_or(1.0, |music| music.plain());
+        let mut framing = Framing::new(view.settings, view.upright(), plain);
+        let swing = 1. - twist::blend(view.settings.wave_twist);
+        if framing.amount > 0.0 && plain > 0.0 && swing > 0. {
+            // Leave room for the sound and for a wave standing on end. A half turn reverses
+            // a bow but preserves a slope, including when the cloth turns itself right side up.
+            let strength = 1.65 * framing.amount * plain * self.show.level() * swing;
+            let [slope, bow] = camera::swing(&self.picture_net(), &look.line);
+            let side = self.show.angle().cos() * (1.0 - 2.0 * self.show.flipped());
+            framing.swing = [strength * slope, strength * bow * side];
+        }
+        framing
+    }
+
     /// Where a part of the wave is on the screen, from 0 to 1 to the right and up. `along` runs from its start to its end. The
     /// form of the sound does not count, because it jumps too quickly for the background.
-    fn part_of_wave(&self, view: &View<'_>, look: &Look, along: f32) -> [f32; 2] {
+    fn part_of_wave(&self, view: &View<'_>, look: &Look, along: f32, framing: Framing) -> [f32; 2] {
         let world = camera::world(&look.line);
-        let net = self.wave.net().map(|point| {
+        let net = self.picture_net().map(|point| {
             let [x, y, z, _] = camera::transform(&world, point);
             [x, y, z]
         });
         let column = (along * (MESH - 1) as f32) as usize;
         let [x, y, _, w] = camera::transform(&camera::view_projection(), surface::vertex(&net, column, MESH / 2));
+        let [x, y, w] = self.twist().place([x, y, w], column, MESH / 2);
         let [mut across, mut up] = [x / w, y / w];
         // While the wave turns over, its parts pass through the middle.
         let side = 1.0 - 2.0 * self.show.flipped();
         (across, up) = (side * across, self.middle + side * (up - self.middle));
         // Even if the user has moved the wave off the screen, its colours come from somewhere near.
-        self.placement(view).place([across, up]).map(|v| (0.5 + 0.5 * v).clamp(0.0, 1.0))
+        framing.bend(self.placement(view, framing).place([across, up])).map(|v| (0.5 + 0.5 * v).clamp(0.0, 1.0))
     }
 
-    fn background(&self, view: &View<'_>, look: &Look, texture: TextureId, frame: &mut Frame) {
+    fn background(&self, view: &View<'_>, look: &Look, texture: TextureId, framing: Framing, frame: &mut Frame) {
         let settings = view.settings;
         let output = Output::Texture(texture);
         // With music colours off, keep Auto's original small shifts. Its own fade may outlast the settling time.
-        let directed = if colors::Colours::enabled(&self.settings) {
+        let directed = if self.settings.music_may_color() || self.settings.keeps_colors() {
             self.settings.hue_shift
         } else if let Some(cover) = &self.colours.cover {
             self.directed.hue_shift + cover.amount() * (self.settings.hue_shift - self.directed.hue_shift)
@@ -678,7 +773,7 @@ impl Scene {
         let music = self.colours.active();
         let mut place = [[0.5; 4]; 2];
         if music {
-            let [[a, b], [c, d]] = self.colours.parts().map(|part| self.part_of_wave(view, look, part));
+            let [[a, b], [c, d]] = self.colours.parts().map(|part| self.part_of_wave(view, look, part, framing));
             let (width, height) = view.upright();
             let aspect = width.max(1) as f32 / height.max(1) as f32;
             place = [[a, b, c, d], [aspect.max(1.0), aspect.recip().max(1.0), 0.0, 0.0]];
@@ -686,7 +781,7 @@ impl Scene {
         let variant = &self.programs.music[usize::from(self.colours.cover.is_some())];
         if settings.custom_colors() {
             let light = self.intro.map_or(1.0, |elapsed| smoothstep(elapsed / RISING));
-            let [top, bottom] = background::own_colors(settings, &self.sky)
+            let [top, bottom] = background::own_colors(settings, self.sky.parts())
                 .map(|color| background::adjust(settings, color).map(|channel| channel * light));
             if music {
                 let mut own = [[0.0; 4]; 2 + colors::WITH_COVER];
@@ -726,7 +821,7 @@ impl Scene {
                 draw: Draw::FullScreen,
                 uniforms: self.linked[program].uniforms(
                     |name| values.iter().find(|(known, _)| *known == name).map(|(_, v)| [*v, 0.0, 0.0, 0.0]),
-                    &[],
+                    &[[1.0 - framing.amount, 0.0, 0.0, 0.0]],
                     own,
                 ),
                 textures: vec![picture(this, 0), picture(next, 0), picture(this, 1), picture(next, 1)],
@@ -734,16 +829,30 @@ impl Scene {
         }
     }
 
-    fn wave(&mut self, view: &View<'_>, look: &Look, frame: &mut Frame) {
+    fn picture_net(&self) -> crosswave_core::wave::Net {
+        self.recorded.as_deref().map_or_else(|| self.wave.net(), |(net, _)| *net)
+    }
+
+    fn twist(&self) -> Twist {
+        let time = self.recorded.as_deref().map_or_else(|| self.wave.elapsed(), |(_, time)| *time);
+        Twist::new(self.settings.wave_twist, time)
+    }
+
+    fn projected(&mut self, line: &crosswave_core::params::Line) -> Vec<Vec4> {
+        let matrix = camera::multiply(&camera::view_projection(), &camera::world(line));
+        let mut data: Vec<_> = self.picture_net().iter().map(|point| camera::transform(&matrix, *point)).collect();
+        if let Some(music) = &self.music {
+            music.bend(&mut data);
+            self.middle = data.iter().map(|[_, y, _, w]| y / w).sum::<f32>() / data.len() as f32;
+        }
+        data
+    }
+
+    fn wave(&mut self, view: &View<'_>, look: &Look, framing: Framing, frame: &mut Frame) {
         let line = &look.line;
         if !self.net {
             self.net = true;
-            let matrix = camera::multiply(&camera::view_projection(), &camera::world(line));
-            let mut data: Vec<_> = self.wave.net().iter().map(|point| camera::transform(&matrix, *point)).collect();
-            if let Some(music) = &self.music {
-                music.bend(&mut data);
-                self.middle = data.iter().map(|[_, y, _, w]| y / w).sum::<f32>() / data.len() as f32;
-            }
+            let data = self.projected(line);
             frame.uploads.push(Upload { texture: self.ids.net, data });
         }
         // Sound has smaller folds than the console's mesh can show.
@@ -752,10 +861,12 @@ impl Scene {
         let threads = self.music.as_ref().map_or(0.0, |music| music.threads());
         // Many folds on top of each other would only be white.
         let folded = self.music.as_ref().map_or(1.0, |music| 0.7 + 0.3 * music.plain());
+        // Opening the strands spreads their light over a larger area.
+        let brightness = line.brightness * folded * (1. + 0.35 * view.settings.wave_twist.min(1.));
         let value = |name: &str, light: f32| {
             let value = match name {
                 "_Fresnel" => line.fresnel * view.settings.wave_edge_glow,
-                "_Brightness" => line.brightness * folded * light,
+                "_Brightness" => brightness * light,
                 "_MipmapBias" => line.mipmap_bias,
                 "_Spacing" => line.spacing,
                 "_Thinness" => line.thinness,
@@ -763,6 +874,10 @@ impl Scene {
             };
             Some([value, 0.0, 0.0, 0.0])
         };
+        let (width, height) = view.upright();
+        let usual = framing.base;
+        let curve = usual.swing(framing.swing);
+        let twist = self.twist();
         let pass =
             |placement: Placement, form: Vec4, moves: &[Vec4; MOVES], own: [Vec4; 4], [light, shows]: [f32; 2]| Pass {
                 program: self.programs.wave,
@@ -773,7 +888,14 @@ impl Scene {
                 draw: Draw::Grid { columns: (MESH as u32 - 1) * form[1] as u32 + 1, rows: MESH as u32 },
                 uniforms: self.linked[self.programs.wave].uniforms(
                     |name| value(name, light),
-                    &[&[placement.turn, placement.shift, form, [1.0, 0.0, 0.0, 0.0]], &moves[..], &own].concat(),
+                    &[
+                        &[placement.turn, placement.shift, form, [1.0, 0.0, 0.0, 0.0]],
+                        &moves[..],
+                        &own,
+                        &curve,
+                        &[twist.shape, twist.phase],
+                    ]
+                    .concat(),
                     &[[shows, 0.0, 0.0, 0.0]],
                 ),
                 textures: vec![self.ids.net, self.ids.trace, self.ids.stripes, self.ids.fresnel, self.ids.encode],
@@ -782,14 +904,12 @@ impl Scene {
         let plain = self.music.as_ref().map_or(1.0, |music| music.plain());
         let mut moves = self.show.moves(plain, &self.directed);
         moves[4][1..3].copy_from_slice(&self.show.flips(self.middle));
-        let place = self.placement(view);
+        let place = self.placement(view, framing);
         let open = self.show.open();
         let whole = pass(place, [lift, parts, threads, open], &moves, [[0.0; 4]; 4], [1.0; 2]);
         frame.passes.push(Pass { clear: Some([0.0; 4]), ..whole });
         // They may still be fading when the sound has gone.
         let extra_lift = self.music.as_ref().map_or(0.0, |music| music.extra_lift());
-        let (width, height) = view.upright();
-        let usual = camera::placement(view.settings, (width, height));
         for extra in self.show.ribbons(width as f32 / height.max(1) as f32, self.middle) {
             let form = [lift, 2.0, threads, open];
             let own = extra.own(extra_lift, place);
@@ -798,9 +918,9 @@ impl Scene {
     }
 
     /// Where the wave is on an output. It may be spinning.
-    fn placement(&self, view: &View<'_>) -> Placement {
+    fn placement(&self, view: &View<'_>, framing: Framing) -> Placement {
         let (width, height) = view.upright();
-        let usual = camera::placement(view.settings, (width, height));
+        let usual = framing.base;
         match self.show.angle() {
             0.0 => usual,
             angle => {
@@ -811,7 +931,7 @@ impl Scene {
     }
 
     /// Moves the afterglow on. Returns the texture that holds it.
-    fn afterglow(&mut self, view: &View<'_>, frame: &mut Frame) -> TextureId {
+    fn afterglow(&mut self, view: &View<'_>, framing: Framing, frame: &mut Frame) -> TextureId {
         let held = self.outputs[view.output].afterglow;
         let (last, _) = held.unwrap_or((1, 0.0));
         if held.is_some_and(|(_, age)| age < SOFT_PARTS) {
@@ -820,8 +940,12 @@ impl Scene {
         let next = 1 - last;
         let (width, height) = view.upright();
         let aspect = width as f32 / height.max(1) as f32;
-        let placement = self.placement(view);
-        let middle = placement.place([0.0, self.middle]).map(|v| 0.5 + 0.5 * v);
+        let placement = self.placement(view, framing);
+        let middle = if view.settings.wave_twist > 0. {
+            self.part_of_wave(view, &self.look(), 0.5, framing)
+        } else {
+            framing.bend(placement.place([0.0, self.middle])).map(|v| 0.5 + 0.5 * v)
+        };
         let (x, y) = (placement.turn[1] * aspect, placement.turn[3]);
         let length = x.hypot(y).max(1e-6);
         let up = 1.0 - 2.0 * self.show.flipped();
@@ -867,8 +991,8 @@ impl Scene {
     }
 
     /// Puts the sparkles into their texture. Returns their number.
-    fn upload_sparkles(&self, settings: &Settings, dust: &Dust, frame: &mut Frame) -> u32 {
-        let Settings { sparkle_count, sparkle_variety, sparkle_spread, .. } = *settings;
+    fn upload_sparkles(&self, settings: &Settings, dust: &Dust, sparkle_spread: f32, frame: &mut Frame) -> u32 {
+        let Settings { sparkle_count, sparkle_variety, .. } = *settings;
         let [before, swarm] = self.swarm;
         // From the spread of the step before last to that of the last one, and there just before the next one.
         let spread = sparkle_spread * before.spread;
@@ -900,23 +1024,35 @@ impl Scene {
         count
     }
 
-    fn draw_sparkles(&mut self, view: &View<'_>, dust: &Dust, frame: &mut Frame) {
-        let amount = view.settings.sparkle_count;
+    fn draw_sparkles(&mut self, view: &View<'_>, dust: &Dust, crop: Vec4, framing: Framing, frame: &mut Frame) {
+        // Spread measures the way since birth, so even the farthest travellers still start on the cloth.
+        let scatter = 1.0 + 1.4 * framing.amount;
+        let spread = view.settings.sparkle_spread * scatter;
+        let amount = [view.settings.sparkle_count, spread];
         let held = self.dust.filter(|(held, _)| *held == amount);
-        let count = held.map_or_else(|| self.upload_sparkles(view.settings, dust, frame), |(_, count)| count);
+        let count = held.map_or_else(|| self.upload_sparkles(view.settings, dust, spread, frame), |(_, count)| count);
         self.dust = Some((amount, count));
         if count == 0 {
             return;
         }
         // Images between two steps show the sparkles on their way.
-        let Placement { turn, shift } = camera::placement_rotated(view.settings, view.upright());
+        let mut place = camera::placement_rotated(view.settings, framing.base);
+        if crop != [1., 1., 0., 0.] {
+            let [w, h, x, y] = crop;
+            let local = Placement { turn: [1. / w, 0., 0., 1. / h], shift: [-x / w, -y / h, 0., 0.] };
+            place = local.after(place);
+        }
+        let Placement { turn, mut shift } = place;
+        shift[2..].copy_from_slice(&framing.swing);
         let (size, bright) = self.music.as_ref().map_or((1.0, 1.0), |music| music.burst());
         let [before, swarm] = self.swarm;
-        let size = size * self.show.swarm(&self.directed).size;
-        let swarm = Swarm { size, spread: swarm.spread.max(before.spread), ..swarm };
+        let size = size * self.show.swarm(&self.directed).size * (1.0 + 0.2 * framing.amount);
+        let swarm = Swarm { size, spread: swarm.spread.max(before.spread) * scatter, ..swarm };
         let matrices = [camera::view(), camera::view_projection()];
         let dance = self.music.as_ref().map_or(0.0, |music| music.dance()) * self.show.level();
-        let own = [turn, shift, [self.pending * dust.delta_time, dance, 0.0, 0.0]];
+        // Move each center with the wave but give its quad the same physical scale on both axes.
+        let round = framing.round;
+        let own = [turn, shift, [self.pending * dust.delta_time, dance, round, round.recip()]];
         let [r, g, b] = view.settings.sparkle_color.0.map(|v| v * view.settings.sparkle_brightness * bright);
         let colour = self.colours.accent([r, g, b, 1.0], 0.5, 0.6);
         let value = |name: &str| sparkle_uniform(view.settings, dust, name, &matrices, &swarm, colour);
@@ -988,12 +1124,17 @@ fn library(assets: &Assets) -> Result<Library, Error> {
     Library::load(&lookup).map_err(|e| Error::Missing(e.to_string()))
 }
 
+/// The console's program for the background.
+const BACKGROUND: &str = "lib/moyou/back_colours0.fpo";
+
+fn console(assets: &Assets, name: &str) -> Result<CgProgram, Error> {
+    let data = assets.get(name).ok_or_else(|| Error::Missing(name.to_owned()))?;
+    CgProgram::parse(data).map_err(|e| Error::Shader(name.to_owned(), e.to_string()))
+}
+
 fn programs(assets: &Assets, language: Language) -> Result<(Vec<Linked>, Programs), Error> {
-    let console = |name: &str| {
-        let data = assets.get(name).ok_or_else(|| Error::Missing(name.to_owned()))?;
-        CgProgram::parse(data).map_err(|e| Error::Shader(name.to_owned(), e.to_string()))
-    };
-    let background = console("lib/moyou/back_colours0.fpo")?;
+    let console = |name: &str| console(assets, name);
+    let background = console(BACKGROUND)?;
     let wave = [console("lib/moyou/lines1.vpo")?, console("lib/moyou/lines1.fpo")?];
     let quads = [console("lib/particles/particles_quads.vpo")?, console("lib/particles/particles_quads.fpo")?];
     let second = [console("lib/particles/particles_second.vpo")?, console("lib/particles/particles_second.fpo")?];
@@ -1006,7 +1147,7 @@ fn programs(assets: &Assets, language: Language) -> Result<(Vec<Linked>, Program
         );
         Ok(linked.len() - 1)
     };
-    let full = Part { console: None, uniforms: 0, textures: &[], glue: include_str!("glue/full.vert.glsl") };
+    let full = Part { console: None, uniforms: 0, textures: &[], glue: glue!("full.vert.glsl") };
     let own = |uniforms, textures, glue| Part { console: None, uniforms, textures, glue };
     let sparkle = |vertex, fragment| {
         (
@@ -1015,12 +1156,13 @@ fn programs(assets: &Assets, language: Language) -> Result<(Vec<Linked>, Program
                 uniforms: 3,
                 textures: &["dust", "trace"],
                 glue: concat!(
-                    include_str!("glue/spline.glsl"),
-                    include_str!("glue/trace_sparkles.glsl"),
-                    include_str!("glue/sparkle.vert.glsl")
+                    glue!("spline.glsl"),
+                    glue!("trace_sparkles.glsl"),
+                    glue!("swing.glsl"),
+                    glue!("sparkle.vert.glsl")
                 ),
             },
-            Part { console: Some(fragment), uniforms: 0, textures: &[], glue: include_str!("glue/sparkle.frag.glsl") },
+            Part { console: Some(fragment), uniforms: 0, textures: &[], glue: glue!("sparkle.frag.glsl") },
         )
     };
     let (quads, second) = (sparkle(&quads[0], &quads[1]), sparkle(&second[0], &second[1]));
@@ -1028,48 +1170,46 @@ fn programs(assets: &Assets, language: Language) -> Result<(Vec<Linked>, Program
         background: add(
             "background",
             1,
-            &own(0, &[], include_str!("glue/background.vert.glsl")),
-            &Part { console: Some(&background), ..own(5, &[], include_str!("glue/background.frag.glsl")) },
+            &own(1, &[], glue!("background.vert.glsl")),
+            &Part { console: Some(&background), ..own(5, &[], glue!("background.frag.glsl")) },
         )?,
-        gradient: add("gradient", 1, &full, &own(3, &[], include_str!("glue/gradient.frag.glsl")))?,
+        gradient: add("gradient", 1, &full, &own(3, &[], glue!("gradient.frag.glsl")))?,
         wave: add(
             "wave",
             0,
             &Part {
                 console: Some(&wave[0]),
                 ..own(
-                    8 + MOVES,
+                    12 + MOVES,
                     &["net", "trace"],
                     concat!(
-                        include_str!("glue/spline.glsl"),
-                        include_str!("glue/trace_wave.glsl"),
-                        include_str!("glue/wave.vert.glsl")
+                        glue!("spline.glsl"),
+                        glue!("trace_wave.glsl"),
+                        glue!("swing.glsl"),
+                        glue!("twist.glsl"),
+                        glue!("wave.vert.glsl")
                     ),
                 )
             },
-            &Part { console: Some(&wave[1]), ..own(1, &[], include_str!("glue/wave.frag.glsl")) },
+            &Part { console: Some(&wave[1]), ..own(1, &[], glue!("wave.frag.glsl")) },
         )?,
         glare: add(
             "glare",
             1,
             &full,
-            &own(
-                4,
-                &["background", "wave"],
-                concat!(include_str!("glue/tone.glsl"), include_str!("glue/glare.frag.glsl")),
-            ),
+            &own(4, &["background", "wave"], concat!(glue!("tone.glsl"), glue!("glare.frag.glsl"))),
         )?,
         spread_x: add(
             "spread_x",
             1,
             &full,
-            &own(4, &["glare"], concat!(include_str!("glue/spread.glsl"), include_str!("glue/spread_x.frag.glsl"))),
+            &own(4, &["glare"], concat!(glue!("spread.glsl"), glue!("spread_x.frag.glsl"))),
         )?,
         spread_y: add(
             "spread_y",
             1,
             &full,
-            &own(4, &["rows"], concat!(include_str!("glue/spread.glsl"), include_str!("glue/spread_y.frag.glsl"))),
+            &own(4, &["rows"], concat!(glue!("spread.glsl"), glue!("spread_y.frag.glsl"))),
         )?,
         glow: add(
             "glow",
@@ -1078,50 +1218,33 @@ fn programs(assets: &Assets, language: Language) -> Result<(Vec<Linked>, Program
             &own(
                 glow::LEVELS,
                 &["levels"],
-                concat!(
-                    include_str!("glue/border.glsl"),
-                    include_str!("glue/spread.glsl"),
-                    include_str!("glue/glow.frag.glsl")
-                ),
+                concat!(glue!("border.glsl"), glue!("spread.glsl"), glue!("glow.frag.glsl")),
             ),
         )?,
         picture: add(
             "picture",
             1,
-            &Part { uniforms: 1, glue: include_str!("glue/picture.vert.glsl"), ..full },
+            &Part { uniforms: 2, glue: glue!("picture.vert.glsl"), ..full },
             &own(
                 4,
                 &["background", "wave", "glow"],
-                concat!(
-                    include_str!("glue/border.glsl"),
-                    include_str!("glue/tone.glsl"),
-                    include_str!("glue/picture.frag.glsl")
-                ),
+                concat!(glue!("border.glsl"), glue!("tone.glsl"), glue!("picture.frag.glsl")),
             ),
         )?,
         afterglow: add(
             "afterglow",
             1,
             &full,
-            &own(
-                5,
-                &["before", "wave"],
-                concat!(include_str!("glue/tone.glsl"), include_str!("glue/afterglow.frag.glsl")),
-            ),
+            &own(5, &["before", "wave"], concat!(glue!("tone.glsl"), glue!("afterglow.frag.glsl"))),
         )?,
         picture_afterglow: add(
             "picture_afterglow",
             1,
-            &Part { uniforms: 1, glue: include_str!("glue/picture.vert.glsl"), ..full },
+            &Part { uniforms: 2, glue: glue!("picture.vert.glsl"), ..full },
             &own(
                 7,
                 &["background", "wave", "glow", "afterglow"],
-                concat!(
-                    "#define AFTERGLOW\n",
-                    include_str!("glue/border.glsl"),
-                    include_str!("glue/tone.glsl"),
-                    include_str!("glue/picture.frag.glsl")
-                ),
+                concat!("#define AFTERGLOW\n", glue!("border.glsl"), glue!("tone.glsl"), glue!("picture.frag.glsl")),
             ),
         )?,
         sparkles: [add("sparkles", 0, &quads.0, &quads.1)?, add("sparkles_glare", 0, &second.0, &second.1)?],
@@ -1131,18 +1254,18 @@ fn programs(assets: &Assets, language: Language) -> Result<(Vec<Linked>, Program
         music: {
             let mut pair = |monthly, gradient, prefix: &str, uniforms| -> Result<MusicBackground, Error> {
                 let glue = |offset, source: &str| {
-                    let colours = concat!(include_str!("glue/spline.glsl"), include_str!("glue/colors.glsl"));
+                    let colours = concat!(glue!("spline.glsl"), glue!("colors.glsl"));
                     format!("{prefix}#define MUSIC_COLOURS {offset}\n{colours}{source}")
                 };
                 let monthly = add(
                     monthly,
                     1,
-                    &own(0, &[], include_str!("glue/background.vert.glsl")),
+                    &own(1, &[], glue!("background.vert.glsl")),
                     &Part {
                         console: Some(&background),
                         uniforms: 5 + uniforms,
                         textures: &[],
-                        glue: &glue(5, include_str!("glue/background.frag.glsl")),
+                        glue: &glue(5, glue!("background.frag.glsl")),
                     },
                 )?;
                 let gradient = add(
@@ -1153,7 +1276,7 @@ fn programs(assets: &Assets, language: Language) -> Result<(Vec<Linked>, Program
                         console: None,
                         uniforms: 2 + uniforms,
                         textures: &[],
-                        glue: &glue(2, include_str!("glue/gradient.frag.glsl")),
+                        glue: &glue(2, glue!("gradient.frag.glsl")),
                     },
                 )?;
                 Ok(MusicBackground { monthly, gradient, uniforms })

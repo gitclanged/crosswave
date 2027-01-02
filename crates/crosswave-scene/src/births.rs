@@ -1,4 +1,4 @@
-//! Where sparkles begin while music moves the wave.
+//! Where sparkles begin while the wave twists or music moves it.
 //!
 //! The graphics card bends the wave, so the cloth in memory does not look like the one in the picture. This finds the place
 //! of a single point as `glue/wave.vert.glsl` does for all of them, without how it faces and shines.
@@ -7,19 +7,22 @@ use std::f32::consts::PI;
 
 use crosswave_core::clock::smoothstep;
 use crosswave_core::cloth::{NODES, Vec3};
+use crosswave_core::settings::Settings;
 use crosswave_core::surface::{self, MESH, spline};
 
 use crate::camera::{self, Matrix, Placement};
 use crate::music::Music;
 use crate::pass::Vec4;
 use crate::show::{LINKS, MOVES, RIPPLES, Show};
+use crate::twist::Twist;
 
 /// The wave as the picture shows it now, before the user's own placement.
 pub(crate) struct Bent<'a> {
     /// The cloth as music has bent it: x, y and w in clip space.
     net: [Vec3; NODES],
-    music: &'a Music,
+    music: Option<&'a Music>,
     moves: [Vec4; MOVES],
+    twist: Twist,
     /// How far the ribbon has opened into three threads.
     open: f32,
     /// How much of the wave still hangs upside down.
@@ -36,21 +39,33 @@ impl<'a> Bent<'a> {
     /// `net` is the cloth in the world. `None` if the picture shows just that.
     pub fn new(
         net: &[Vec3; NODES],
-        music: &'a Music,
+        music: Option<&'a Music>,
         show: &Show,
-        moves: [Vec4; MOVES],
+        settings: &Settings,
         (middle, aspect): (f32, f32),
+        twist: Twist,
     ) -> Option<Self> {
+        if music.is_none() && twist.shape[0] == 0. {
+            return None;
+        }
+        let moves = show.moves(music.map_or(1., Music::plain), settings);
         let (angle, flipped) = (show.angle(), show.flipped());
-        if music.rests() && moves == [[0.0; 4]; MOVES] && angle == 0.0 && flipped == 0.0 {
+        if twist.shape[0] == 0.
+            && music.is_none_or(Music::rests)
+            && moves == [[0.0; 4]; MOVES]
+            && angle == 0.0
+            && flipped == 0.0
+        {
             return None;
         }
         let screen = camera::view_projection();
         let mut bent = net.map(|point| camera::transform(&screen, point));
-        music.bend(&mut bent);
+        if let Some(music) = music {
+            music.bend(&mut bent);
+        }
         let spun = camera::spun(angle, aspect).around([0.0, middle], [0.0, middle]);
         let net = bent.map(|[x, y, _, w]| [x, y, w]);
-        Some(Self { net, music, moves, open: show.open(), flipped, middle, spun, level: show.level(), screen })
+        Some(Self { net, music, moves, twist, open: show.open(), flipped, middle, spun, level: show.level(), screen })
     }
 
     /// Where a point of the mesh is in the picture, as a place in the world. If what begins there `bounces` with the sound,
@@ -65,8 +80,8 @@ impl<'a> Bent<'a> {
         }
         let [x, y, w] = place;
         let [right, mut top] = self.spun.place([x / w, y / w]);
-        if bounces {
-            top -= self.level * self.music.bounce_at(0.5 + 0.5 * right, top);
+        if bounces && let Some(music) = self.music {
+            top -= self.level * music.bounce_at(0.5 + 0.5 * right, top);
         }
         let [across, up, _, toward] = self.screen;
         let z = (w - toward[3]) / toward[2];
@@ -77,9 +92,9 @@ impl<'a> Bent<'a> {
     fn formed(&self, column: usize, row: usize) -> Vec3 {
         let [x, y, w] = surface::vertex(&self.net, column, row);
         let (across, depth) = (x / w, row as f32 / (MESH - 1) as f32);
-        let lift =
-            self.music.lift_at(0.5 + 0.5 * across, depth, self.open) + moved(&self.moves, across, depth, self.open);
-        [x, y + lift * w, w]
+        let lift = self.music.map_or(0., |music| music.lift_at(0.5 + 0.5 * across, depth, self.open))
+            + moved(&self.moves, across, depth, self.open);
+        self.twist.place([x, y + lift * w, w], column, row)
     }
 }
 
@@ -150,8 +165,9 @@ mod tests {
         let middle = 0.1;
         Bent {
             net: points.map(|[x, y, _, w]| [x, y, w]),
-            music,
+            music: Some(music),
             moves,
+            twist: Twist::default(),
             open: 0.0,
             flipped,
             middle,
@@ -164,9 +180,61 @@ mod tests {
     const STILL: [Vec4; MOVES] = [[0.0; 4]; MOVES];
 
     #[test]
+    fn a_birth_turns_with_the_strand_before_the_cloth_spins_or_hangs_upside_down() {
+        let net = cloth().map(|[x, y, z]| [x * 6., y, z - 6.]);
+        let twist = Twist::new(1., 314.);
+        let mut wave = Bent::new(&net, None, &Show::default(), &Settings::DEFAULT, (0., 1.6), twist).unwrap();
+        for (column, row) in [(28, 32), (63, 64), (80, 115)] {
+            let [x, y, _, w] = camera::transform(&wave.screen, surface::vertex(&net, column, row));
+            let [x, y, w] = twist.place([x, y, w], column, row);
+            for (flipped, angle) in [(0., 0.), (0., 0.7), (1., PI)] {
+                wave.flipped = flipped;
+                wave.spun = camera::spun(angle, 1.6);
+                let (c, r, sign) = if flipped == 0. { (column, row, 1.) } else { (127 - column, 127 - row, -1.) };
+                let expected = wave.spun.place([sign * x / w, sign * y / w]);
+                let birth = seen(wave.place(c, r, false));
+                assert!(birth.iter().zip(expected).all(|(a, b)| (a - b).abs() < 1e-5));
+            }
+        }
+    }
+
+    #[test]
+    fn a_birth_on_a_spinning_ripple_stays_on_the_visible_curve_after_tilt_and_rotation() {
+        let mut moves = STILL;
+        moves[0] = [0.0, 9.0, 9.0, 9.0];
+        moves[1][0] = 1.0;
+        moves[2] = [1.0, 0.0, 0.2, 0.0];
+        let wave = bent(&cloth(), &Music::default(), moves, (0.0, 0.32));
+        for rotation in 0..4 {
+            let settings = crosswave_core::settings::Settings {
+                rotation,
+                wave_tilt: 17.,
+                wave_offset: -0.1,
+                wave_position: 0.15,
+                tall_fill: 1.,
+                ..Default::default()
+            };
+            let mut fit = camera::Framing::new(&settings, (1216, 2640), 1.);
+            fit.swing = [0.14, -0.22];
+            let [a, b, c, d] = camera::rotation(&settings);
+            for (column, row) in [(48, 24), (64, 65), (80, 93)] {
+                // Wave vertices swing after placement. Sparkles move at their centers before placement.
+                let [x, y, w] = wave.formed(column, row);
+                let [u, v] = fit.bend(fit.base.after(wave.spun).place([x / w, y / w]));
+                let expected = [a * u + b * v, c * u + d * v];
+                let [x, y] = seen(wave.place(column, row, false));
+                let birth = camera::placement_rotated(&settings, fit.base).place([x, y + camera::lift(x, fit.swing)]);
+                assert!(birth.iter().zip(expected).all(|(a, b)| (a - b).abs() < 1e-5));
+            }
+        }
+    }
+
+    #[test]
     fn a_wave_at_rest_stays_where_it_is() {
         let (net, music) = (cloth(), Music::default());
-        assert!(Bent::new(&net, &music, &Show::default(), STILL, (0.0, 1.6)).is_none());
+        assert!(
+            Bent::new(&net, Some(&music), &Show::default(), &Settings::DEFAULT, (0.0, 1.6), Twist::default()).is_none()
+        );
         let bent = bent(&net, &music, STILL, (0.0, 0.0));
         for (column, row) in [(0, 0), (64, 30), (127, 127), (90, 5)] {
             let (was, is) = (surface::vertex(&net, column, row), bent.place(column, row, true));

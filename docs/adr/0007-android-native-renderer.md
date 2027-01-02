@@ -20,7 +20,8 @@ missed frames. Release the window and output-sized texture when hidden and resta
 
 Keep the desktop camera in landscape. Below a square aspect ratio, multiply the wave and sparkle scale by width divided
 by height. A phone then shows the same central portion of the ribbon as a square screen. A full-height crop would
-hide most of the folds, and fitting the entire width would make the wave very thin.
+hide most of the folds, and fitting the entire width would make the wave very thin. **Fill tall screens** leaves that
+framing step by step: the wave gets its full scale back and swings higher instead.
 
 Read the user's update on the phone. Only a non-seekable provider needs a temporary cache file. Validate the generated
 pack with the shared scene before replacing an installed pack. Both settings and assets stay in private storage.
@@ -30,5 +31,5 @@ pack with the shared scene before replacing an installed pack. Both settings and
 - The service can run without Compose. While settings are open, a second process and its preview cost additional memory.
 - Each active engine owns GPU resources and can recover independently after context loss.
 - Settings come from the core table. A directory watch delivers atomic file replacements across the process boundary.
-- Rendering half floats depends on the driver. The 8-bit fallback can lose highlights. Colour, frame pacing and power
+- Rendering half floats depends on the driver. The 8-bit fallback can lose highlights. Color, frame pacing and power
   consumption need checks on physical devices.

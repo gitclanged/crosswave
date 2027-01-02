@@ -18,7 +18,7 @@ const SMOOTH: usize = 1;
 const SOUND: usize = 2;
 
 /// Strength cannot go further.
-const STRONGEST: f32 = 2.0;
+pub(crate) const STRONGEST: f32 = 2.0;
 
 macro_rules! presets {
     ($( { $( $key:ident: $value:expr ),* $(,)? } )*) => {
@@ -268,9 +268,9 @@ mod tests {
     fn strength_and_the_album_cover_stay_with_the_user() {
         let strength = |strength, mode| {
             let mut settings =
-                Settings { music_mode: mode, music_strength: strength, music_color_source: 1, ..Settings::default() };
+                Settings { music_mode: mode, music_strength: strength, music_color_source: 2, ..Settings::default() };
             settings.adopt_preset();
-            assert_eq!(settings.music_color_source, 1);
+            assert_eq!(settings.music_color_source, 2);
             settings.music_strength
         };
         for mode in 1..=PRESETS.len() {

@@ -12,7 +12,7 @@ Each frame, at 60 Hz:
    32-byte vertex record per survivor.
 4. The plug-in draws that buffer twice, additively.
 
-Nothing uses the real frame time. `delta time` is a setting, and ageing is per frame. Run the
+Nothing uses the real frame time. `delta time` is a setting, and aging is per frame. Run the
 simulation at a fixed 60 Hz and interpolate if the display is faster.
 
 Addresses are hexadecimal. `SPU` marks local store addresses in `particles.elf`. All others are
@@ -22,7 +22,7 @@ Names in `code style` with spaces are keys of `PARTICLES.mnu`. The executable mo
 
 ## Particle and pool
 
-A particle is 48 bytes: position xyz and age, velocity xyz and ageing rate, orientation
+A particle is 48 bytes: position xyz and age, velocity xyz and aging rate, orientation
 quaternion. Age runs from 0 to 1. Age −666 marks a free slot.
 
 The pool has **2048 slots** (`0x2df88`, rounded up to a multiple of 512 at `0x60b14`) and a
@@ -69,10 +69,10 @@ rate  = max( aging speed · (1 + aging variance · r5), 0.001 )
 * `dt` is the `delta time` setting, not 1/60.
 * Speed follows the **square root** of the surface speed. Doubling the wave speed makes launches
   about 1.41 times as fast, where they are above the minimum.
-* `t` is the longest of `(0, z, −y)`, `(−z, 0, x)`, `(y, −x, 0)` built from `n`, normalised. A tie
+* `t` is the longest of `(0, z, −y)`, `(−z, 0, x)`, `(y, −x, 0)` built from `n`, normalized. A tie
   goes to the later one. `b = n × t`.
 * `a` is the camera's viewing axis, `normalise(eye − target)`. In nearly all presets
-  `emit vel zscale` keeps every launch in the plane of the screen. `d` is **not** normalised again.
+  `emit vel zscale` keeps every launch in the plane of the screen. `d` is **not** normalized again.
 * The random numbers are drawn in the order of their index.
 
 ### Random numbers
@@ -199,7 +199,7 @@ Color or Gamma is zero.
 | LifeBoundsMin, LifeBoundsMax | the life box |
 | Glare | `glare`, `glare scale`, `glare p1`, `glare p2` |
 | FrontFacingQuaternion | rotation of the camera matrix |
-| Color | grey level set by the system, starts at 1 (`0x1afdc`) |
+| Color | gray level set by the system, starts at 1 (`0x1afdc`) |
 | Gamma | visibility set by the system, starts at 1 (`0x1b128`) |
 | IridescentExp | `iridescent exp` |
 | IridescentTex | `particles/proc_iridescent.tga`, mirrored repeat |
@@ -267,7 +267,7 @@ of a pool this way kept the median speed within 3 % and the 90th percentile with
   alone stops at about 1.4 times the count.
 * Do not raise `emit prob` instead of the batch size. It cannot pass 1, and it changes how births
   cluster in time.
-* Leave ageing, velocity, size, `brownian scale`, `delta time` and `glare` alone. They set what one
+* Leave aging, velocity, size, `brownian scale`, `delta time` and `glare` alone. They set what one
   sparkle looks like.
 * The blending is a sum, so total sparkle light grows with `m`. To hold it constant, divide Color by
   `m`, which makes each sparkle dimmer.

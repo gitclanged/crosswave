@@ -46,7 +46,7 @@ impl View for Controls {
         ui.add(30, Rect::new(16., row, 130., 32.), Kind::Combo { options, index: 1, groups: Rc::default() }, "Combo");
         ui.add(31, Rect::new(154., row, 90., 32.), Kind::Field { text: "0.25".into(), numeric: true }, "Field");
         let color = Color::rgb(20, 120, 220);
-        ui.add(32, Rect::new(252., row, 88., 32.), Kind::Color { color, default: color }, "Colour");
+        ui.add(32, Rect::new(252., row, 88., 32.), Kind::Color { color, default: color }, "Color");
         for (step, track) in [(30, Track::Plain), (70, Track::Value(color))] {
             let slider = Kind::Slider { step, last: 100, page: 10, range: (0., 1.), value: 0., curve: 1., track };
             ui.add(40, Rect::new(16., at(32.), 324., 32.), slider, "Slider");

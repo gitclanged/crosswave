@@ -62,6 +62,10 @@ impl Read for Pipe {
 }
 
 pub(super) fn convert(fd: i32, dir: &Path, cache: &Path, free: u64, report: Report<'_>) -> Result<(), Issue> {
+    if fd < 0 {
+        // poll() ignores such a descriptor, so that the pipe below would wait forever.
+        return Err(io::Error::from(io::ErrorKind::InvalidInput).into());
+    }
     let mut doc = Document(fd);
     if doc.seek(SeekFrom::End(0)).is_ok() {
         return import::install(dir, &mut doc, report);

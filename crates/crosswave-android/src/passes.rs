@@ -32,6 +32,7 @@ mod tests {
     use crate::viewport::Viewport;
     use crosswave_core::{
         clock::LocalTime,
+        cover::extract,
         music::Analyser,
         settings::{DESCRIPTORS, Kind, Settings},
     };
@@ -131,16 +132,20 @@ mod tests {
         let modes =
             Settings::default().to_text().lines().find(|l| l.contains("supernova")).unwrap().matches(',').count();
         for mode in 0..=modes {
-            for (size, own_colours) in [((1080, 2400), false), ((2400, 1080), true)] {
+            for (size, own_colours, covers) in
+                [((1080, 2400), false, false), ((2400, 1080), true, false), ((1080, 2400), mode % 2 == 0, true)]
+            {
                 let settings = Settings {
                     music_enabled: true,
                     music_mode: mode,
                     color_mode: usize::from(own_colours),
                     ..if mode == modes { most() } else { Settings::default() }
                 };
+                let settings = Settings { music_color_source: usize::from(covers), ..settings };
                 let view = Viewport::new(&settings, size);
                 let mut scene = calm.clone();
                 scene.set_settings(&view.settings);
+                scene.set_cover(extract(&[200, 20, 30, 255].repeat(64), 8, 8));
                 let light: Vec<_> =
                     (0..scene.textures().len()).filter(|&i| scene.textures()[i].size == Size::Afterglow).collect();
                 assert_eq!(light.len(), 2);
@@ -165,9 +170,8 @@ mod tests {
         }
         // As many as the renderer keeps.
         assert!(grids.len() > 1 && grids.len() <= GRIDS, "{grids:?}");
-        // Nothing takes colours from an album cover on a phone. Everything else has had its turn.
+        // Everything has had its turn.
         let all: BTreeSet<_> = calm.programs().iter().map(|p| p.name).collect();
-        let missing: Vec<_> = all.difference(&programs).collect();
-        assert!(missing.iter().all(|name| name.to_lowercase().contains("cover")), "{missing:?}");
+        assert_eq!(all.difference(&programs).collect::<Vec<_>>(), Vec::<&&str>::new());
     }
 }

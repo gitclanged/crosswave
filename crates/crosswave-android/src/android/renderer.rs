@@ -23,17 +23,26 @@ fn link(p: &Program) -> Result<Linked> {
     // complete byte slices with explicit lengths. GL copies them synchronously.
     unsafe {
         let program = glCreateProgram();
-        for (kind, source) in [(0x8b31, &p.vertex), (0x8b30, &p.fragment)] {
+        let shaders = [(0x8b31, &p.vertex), (0x8b30, &p.fragment)].map(|(kind, source)| {
             let shader = glCreateShader(kind);
             glShaderSource(shader, 1, &source.as_ptr().cast(), &(source.len() as i32));
             glCompileShader(shader);
             glAttachShader(program, shader);
+            // It lives on until the program goes.
             glDeleteShader(shader);
-        }
+            shader
+        });
         glLinkProgram(program);
         let mut linked = 0;
         glGetProgramiv(program, 0x8b82, &mut linked);
         if linked == 0 {
+            for (stage, shader) in ["vertex", "fragment"].into_iter().zip(shaders) {
+                let (mut text, mut len) = ([0u8; 200], 0);
+                glGetShaderInfoLog(shader, text.len() as i32, &mut len, text.as_mut_ptr().cast());
+                let text = String::from_utf8_lossy(&text[..(len.max(0) as usize).min(text.len())]);
+                // The first line names the place and the problem. More could quote the shader.
+                super::log(&format!("{} {stage}: {}", p.name, text.lines().next().unwrap_or_default()));
+            }
             return Err(p.name);
         }
         glUseProgram(program);
@@ -184,6 +193,9 @@ impl Grid {
     }
 }
 
+/// OpenGL ES 3.0 only promises 2048 texels for each side, and the widest table of the scene has 4096.
+pub(super) const TOO_SMALL: &str = "The largest textures of this GPU are too small for the wave";
+
 pub(super) struct Renderer {
     programs: Vec<Linked>,
     images: Vec<Option<Image>>,
@@ -201,6 +213,10 @@ impl Renderer {
             glPixelStorei(0x0cf5, 1);
             glBlendFunc(1, 1);
         }
+        let max = max.max(0) as u32;
+        if scene.textures().iter().any(|t| matches!(t.size, Size::Fixed(w, h) if w.max(h) > max)) {
+            return Err(TOO_SMALL);
+        }
         let programs = scene.programs().iter().map(link).collect::<Result<_>>()?;
         let mut images = Vec::new();
         let mut targets = Vec::new();
@@ -213,8 +229,9 @@ impl Renderer {
                 }
             });
         }
+        scene.forget_sources();
         scene.forget_textures();
-        Ok(Self { programs, images, grids: Vec::new(), targets, max: max as u32 })
+        Ok(Self { programs, images, grids: Vec::new(), targets, max })
     }
 
     pub fn release_targets(&mut self) {
@@ -298,6 +315,12 @@ impl Renderer {
                 if let Some([r, g, b, a]) = pass.clear {
                     glClearColor(r, g, b, a);
                     glClear(COLOR_BUFFER_BIT);
+                } else if matches!(pass.output, Output::Texture(_))
+                    && pass.blend == Blend::Replace
+                    && matches!(pass.draw, Draw::FullScreen)
+                {
+                    // It covers everything. Unless told, the GPU would first fetch what was there before.
+                    glInvalidateFramebuffer(FRAMEBUFFER, 1, &COLOR_ATTACHMENT0);
                 }
                 if pass.blend == Blend::Add {
                     glEnable(BLEND)
@@ -401,17 +424,4 @@ impl Overlap {
     pub fn release(self) {
         self.ahead.release();
     }
-}
-
-/// Sample away from the ribbon after tone mapping. Only used on change and
-/// infrequent clock updates because readback synchronizes a tile-based GPU.
-pub(super) fn colours((w, h): Dimensions) -> i64 {
-    let sample = |y: u32| {
-        let mut rgba = [0u8; 4];
-        // SAFETY: The screen framebuffer is current, no pack buffer is bound,
-        // and one GL_RGBA byte pixel fills exactly four bytes.
-        unsafe { glReadPixels((w / 2) as i32, y as i32, 1, 1, RGBA, UNSIGNED_BYTE, rgba.as_mut_ptr().cast()) }
-        u32::from_be_bytes([255, rgba[0], rgba[1], rgba[2]])
-    };
-    (i64::from(sample(h - 1 - h / 8)) << 32) | i64::from(sample(h / 8))
 }

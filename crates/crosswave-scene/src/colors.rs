@@ -107,10 +107,6 @@ impl Colours {
         *self = Self { cover: self.cover.take(), ..Self::default() };
     }
 
-    pub fn enabled(settings: &Settings) -> bool {
-        settings.music_enabled && settings.music_colors > 0.0 && settings.music_strength > 0.0
-    }
-
     pub fn advance(&mut self, seconds: f32, heard: &Heard, settings: &Settings) {
         let sounds = heard.whole.level > 0.05;
         self.quiet = if sounds { 0.0 } else { self.quiet + seconds };

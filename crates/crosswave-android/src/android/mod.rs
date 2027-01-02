@@ -13,7 +13,11 @@ use crate::{
     sound::{Ear, SNAPSHOT, Sound},
     viewport::Viewport,
 };
-use crosswave_core::{clock::LocalTime, settings::Settings};
+use crosswave_core::{
+    clock::LocalTime,
+    cover::{SIDE, extract},
+    settings::{Rgb, Settings},
+};
 use crosswave_scene::Scene;
 use std::{
     cell::RefCell,
@@ -66,10 +70,11 @@ fn bytes(env: Env, array: Object, count: i32, buffer: &mut [u8]) -> Result<&[u8]
     if array.is_null() {
         return Err("Missing array");
     }
+    let length = usize::try_from(count).map_err(|_| "Negative length")?;
+    let part = buffer.get_mut(..length).ok_or("Array too long")?;
     // SAFETY: Each caller is a JNI entry point with a live local jbyteArray. The
     // copy stays within both the array and the buffer, so it raises no exception.
     unsafe {
-        let part = buffer.get_mut(..count.max(0) as usize).ok_or("Array too long")?;
         if count > ((**env).array_length)(env, array) {
             return Err("Array too short");
         }
@@ -95,14 +100,18 @@ fn boundary<T>(fallback: T, body: impl FnOnce() -> Result<T>) -> T {
         Ok(Err(reason)) => reason,
         Err(_) => "Unexpected native error",
     };
-    // Static diagnostic labels only. Never log file contents or shader listings.
-    if let Ok(message) = CString::new(error) {
+    log(error);
+    fallback
+}
+
+/// For short diagnostic messages. Never log file contents or shader listings.
+fn log(message: &str) {
+    if let Ok(message) = CString::new(message) {
         // SAFETY: Both C strings live until the logger returns.
         unsafe {
             __android_log_write(6, c"Crosswave".as_ptr(), message.as_ptr());
         }
     }
-    fallback
 }
 
 #[unsafe(no_mangle)]
@@ -113,6 +122,11 @@ extern "system" fn Java_app_crosswave_Native_describe(env: Env, _: Object, text:
 #[unsafe(no_mangle)]
 extern "system" fn Java_app_crosswave_Native_canonical(env: Env, _: Object, text: Object) -> Object {
     boundary(null_mut(), || Ok(string(env, preferences::canonical(&read(env, text)?))))
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_app_crosswave_Native_clean(env: Env, _: Object, name: Object) -> Object {
+    boundary(null_mut(), || Ok(string(env, preferences::clean(&read(env, name)?))))
 }
 
 #[unsafe(no_mangle)]
@@ -197,20 +211,65 @@ extern "system" fn Java_app_crosswave_Native_hear(
     })
 }
 
+#[unsafe(no_mangle)]
+extern "system" fn Java_app_crosswave_Native_player(_: Env, _: Object, playing: u8) {
+    boundary((), || {
+        sound().playing = playing != 0;
+        Ok(())
+    })
+}
+
+/// Straight RGBA in rows, or null for a song without a cover.
+#[unsafe(no_mangle)]
+extern "system" fn Java_app_crosswave_Native_cover(env: Env, _: Object, rgba: Object, width: i32, height: i32) {
+    boundary((), || {
+        let cover = if rgba.is_null() {
+            None
+        } else {
+            if width <= 0 || height <= 0 {
+                return Err("Empty album art");
+            }
+            let mut buffer = [0; SIDE * SIDE * 4];
+            let count = width.checked_mul(height).and_then(|n| n.checked_mul(4)).ok_or("Album art too large")?;
+            extract(bytes(env, rgba, count, &mut buffer)?, width as usize, height as usize)
+        };
+        sound().show(cover);
+        Ok(())
+    })
+}
+
+/// What [`Player::attach`] answers.
+const READY: i32 = 0;
+const NO_PACK: i32 = 1;
+const TOO_WEAK: i32 = 2;
+
 #[derive(Default)]
 struct Player {
     context: Option<egl::Context>,
     renderer: Option<renderer::Renderer>,
     scene: Option<Scene>,
+    /// Whether the scene has had no settings yet.
+    fresh: bool,
     stamp: Option<(SystemTime, u64)>,
     view: Viewport,
     playback: Playback,
     ear: Ear,
-    colours: i64,
 }
 
 thread_local! {
     static PLAYER: RefCell<Player> = RefCell::default();
+}
+
+/// From `Native.kt`: year, month and day as digits, and the second of the day.
+fn local(date: i32, second: i32) -> LocalTime {
+    let date = date.max(0) as u32;
+    LocalTime::new(date / 10000, (date / 100 % 100).clamp(1, 12), (date % 100).clamp(1, 31), second as f32 / 3600.)
+}
+
+/// As Android writes colours.
+fn argb(colour: Rgb) -> u32 {
+    let [r, g, b] = colour.0.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+    u32::from_be_bytes([255, r, g, b])
 }
 
 impl Player {
@@ -220,6 +279,7 @@ impl Player {
             *self = Self::default();
             if stamp.is_some() {
                 self.scene = import::load(pack).ok();
+                self.fresh = true;
             }
             self.stamp = stamp;
         }
@@ -228,46 +288,68 @@ impl Player {
         }
         self.context.as_mut().ok_or("Missing context")?.attach(env, surface)?;
         self.playback.stop();
-        let Some(scene) = &mut self.scene else { return Ok(1) };
+        let Some(scene) = &mut self.scene else { return Ok(NO_PACK) };
         if self.renderer.is_none() {
-            self.renderer = Some(renderer::Renderer::new(scene)?)
+            self.renderer = match renderer::Renderer::new(scene) {
+                Err(renderer::TOO_SMALL) => {
+                    log(renderer::TOO_SMALL);
+                    return Ok(TOO_WEAK);
+                }
+                renderer => Some(renderer?),
+            };
         }
-        Ok(0)
+        Ok(READY)
     }
 
-    fn configure(&mut self, text: &str, saver: bool, hz: f32, width: i32, height: i32) -> Result<i32> {
+    /// `app`: for the preview in the app. It would repeat the start-up fade whenever the app opens, and hide for seconds what
+    /// one wants to see. There, only turning the fade on plays it.
+    fn configure(&mut self, text: &str, saver: bool, app: bool, width: i32, height: i32) -> Result<()> {
         let settings = Settings::from_text(text).0;
         let scene = self.scene.as_mut().ok_or("Missing scene")?;
         self.view = Viewport::new(&settings, (width.max(1) as u32, height.max(1) as u32));
         scene.set_settings(&self.view.settings);
+        if std::mem::take(&mut self.fresh) && app {
+            scene.wake(f32::INFINITY);
+        }
         self.ear.choose(&self.view.settings, saver, scene);
-        self.playback.start(&settings, saver, hz);
-        Ok(if saver && settings.pause_on_battery { -1 } else { settings.frame_rate_cap().unwrap_or(0) as i32 })
+        self.playback.start(&settings, saver);
+        Ok(())
+    }
+
+    /// Before the first image after `hidden` seconds. `playing`: whether something plays at this moment.
+    fn wake(&mut self, hidden: f32, playing: bool) -> Result<()> {
+        let scene = self.scene.as_mut().ok_or("Missing scene")?;
+        self.ear.wake(hidden, playing, &mut sound(), scene);
+        Ok(())
     }
 
     fn present(&self) -> Result<()> {
         self.context.as_ref().ok_or("No EGL context")?.present()
     }
 
-    fn frame(&mut self, now: u64, date: u32, second: u32, sample: bool) -> Result<i64> {
-        self.colours = 0;
-        let (elapsed, next) = match self.playback.tick(now) {
+    fn frame(&mut self, now: u64, time: LocalTime, hz: f32) -> Result<i64> {
+        let (elapsed, next) = match self.playback.tick(now, hz) {
             Frame::Sleep => return Ok(-1),
             Frame::Wait(delay) => return Ok(now.saturating_add(delay) as i64),
             Frame::Draw { elapsed_ns, next_ns } => (elapsed_ns, next_ns),
         };
-        let local = LocalTime::new(date / 10000, (date / 100) % 100, date % 100, second as f32 / 3600.);
         let scene = self.scene.as_mut().ok_or("Missing scene")?;
         let seconds = elapsed as f32 / 1e9;
+        if next.is_none() {
+            // A fade could never end in a picture that stands still.
+            scene.wake(f32::INFINITY);
+        }
         if self.ear.listens() {
-            self.ear.hear(&sound());
+            {
+                let sound = sound();
+                self.ear.hear(&sound);
+                self.ear.look(&sound, scene);
+            }
             self.ear.follow(seconds, &self.view.settings, scene);
         }
-        scene.advance(seconds, local);
+        scene.advance(seconds, time);
         self.renderer.as_mut().ok_or("Missing renderer")?.draw(scene, &self.view)?;
-        if sample {
-            self.colours = renderer::colours(self.view.size)
-        }
+        self.playback.rest(scene.is_calm(), seconds);
         self.present()?;
         Ok(next.map_or(-1, |delay| now.saturating_add(delay) as i64))
     }
@@ -296,16 +378,34 @@ extern "system" fn Java_app_crosswave_Native_configure(
     _: Object,
     text: Object,
     saver: u8,
-    hz: f32,
+    app: u8,
     w: i32,
     h: i32,
-) -> i32 {
-    boundary(-1, || PLAYER.with_borrow_mut(|p| p.configure(&read(env, text)?, saver != 0, hz, w, h)))
+) -> u8 {
+    boundary(0, || {
+        PLAYER.with_borrow_mut(|p| p.configure(&read(env, text)?, saver != 0, app != 0, w, h))?;
+        Ok(1)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_app_crosswave_Native_wake(_: Env, _: Object, hidden: f32, playing: u8) {
+    boundary((), || PLAYER.with_borrow_mut(|p| p.wake(hidden.max(0.0), playing != 0)))
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_app_crosswave_Native_rate(_: Env, _: Object) -> f32 {
+    boundary(0.0, || PLAYER.with_borrow(|p| Ok(p.playback.rate())))
 }
 
 #[unsafe(no_mangle)]
 extern "system" fn Java_app_crosswave_Native_listens(_: Env, _: Object) -> u8 {
     boundary(0, || PLAYER.with_borrow(|p| Ok(p.ear.listens().into())))
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_app_crosswave_Native_covers(_: Env, _: Object) -> u8 {
+    boundary(0, || PLAYER.with_borrow(|p| Ok((p.ear.listens() && p.view.settings.use_cover()).into())))
 }
 
 #[unsafe(no_mangle)]
@@ -315,14 +415,21 @@ extern "system" fn Java_app_crosswave_Native_frame(
     nanos: i64,
     date: i32,
     second: i32,
-    sample: u8,
+    hz: f32,
 ) -> i64 {
-    boundary(-2, || PLAYER.with_borrow_mut(|p| p.frame(nanos as u64, date as u32, second as u32, sample != 0)))
+    boundary(-2, || PLAYER.with_borrow_mut(|p| p.frame(nanos.max(0) as u64, local(date, second), hz)))
 }
 
+/// The background's colours at the top and the bottom while no music changes them, or 0 if there is no scene.
 #[unsafe(no_mangle)]
-extern "system" fn Java_app_crosswave_Native_colours(_: Env, _: Object) -> i64 {
-    boundary(0, || PLAYER.with_borrow(|p| Ok(p.colours)))
+extern "system" fn Java_app_crosswave_Native_colours(_: Env, _: Object, date: i32, second: i32) -> i64 {
+    boundary(0, || {
+        PLAYER.with_borrow(|p| {
+            let colours =
+                p.scene.as_ref().map(|scene| scene.background_colours_for(local(date, second), p.view.size).map(argb));
+            Ok(colours.map_or(0, |[top, bottom]| (i64::from(top) << 32) | i64::from(bottom)))
+        })
+    })
 }
 
 #[unsafe(no_mangle)]

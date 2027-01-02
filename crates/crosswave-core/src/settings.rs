@@ -111,6 +111,16 @@ pub struct Descriptor {
     pub visible_if: Option<(&'static str, &'static str)>,
 }
 
+impl Descriptor {
+    /// The original heading supplies both the INI section name and Wallpaper Engine's group keys.
+    pub fn stored_group(&self) -> &'static str {
+        match self.group {
+            "Colors" => "Colours",
+            group => group,
+        }
+    }
+}
+
 /// Whether a setting has the value that `visible_if` asks for.
 pub fn fits(expected: &str, value: &str) -> bool {
     expected.split('|').any(|one| one == value)
@@ -268,7 +278,7 @@ macro_rules! settings {
     };
 }
 
-const COLOR_MODES: &[(&str, &str)] = &[("month", "PS3 colour of the month"), ("custom", "My own colours")];
+const COLOR_MODES: &[(&str, &str)] = &[("month", "PS3 color of the month"), ("custom", "My own colors")];
 const MONTHS: &[(&str, &str)] = &[
     ("auto", "Follow the calendar"),
     ("1", "January"),
@@ -318,7 +328,7 @@ const MUSIC_RIPPLE_WAYS: &[(&str, &str)] =
 /// The order matters to the colours of `crosswave-scene`.
 const MUSIC_SHAPES: &[(&str, &str)] =
     &[("auto", "Auto"), ("clouds", "Clouds"), ("swirl", "Swirl"), ("wave", "From the wave"), ("bands", "Bands")];
-const MUSIC_SOURCES: &[(&str, &str)] = &[("music", "The music"), ("cover", "The album cover")];
+const MUSIC_SOURCES: &[(&str, &str)] = &[("music", "The music"), ("cover", "Album art"), ("own", "My own colors")];
 /// The order matters to the director and the afterglow of `crosswave-scene`, like that of the movements below.
 const MUSIC_COLORS: &[(&str, &str)] = &[
     ("background", "Like the background"),
@@ -350,13 +360,14 @@ const ROTATIONS: &[(&str, &str)] = &[
     ("0", "Not rotated"),
     ("90", "Quarter turn clockwise"),
     ("180", "Upside down"),
-    ("270", "Quarter turn anticlockwise"),
+    ("270", "Quarter turn counterclockwise"),
 ];
 
 /// Choices a display can make without needing a separate simulation, in settings window order.
 pub const PICTURE: &[&str] = &[
     "rotation",
     "wave_scale",
+    "tall_fill",
     "wave_tilt",
     "wave_position",
     "wave_offset",
@@ -386,6 +397,11 @@ pub(crate) const fn music_key(key: &str) -> bool {
     matches!(key.as_bytes().first_chunk(), Some(b"music_"))
 }
 
+/// These only belong in a display section. They never change the picture of a separate screen.
+pub const fn alignment_key(key: &str) -> bool {
+    matches!(key.as_bytes().first_chunk(), Some(b"desk_"))
+}
+
 /// Music choices may also differ. Keep their order and membership tied to the table.
 pub const PER_DISPLAY: &[&str] = {
     const KEYS: ([&str; DESCRIPTORS.len()], usize) = {
@@ -395,7 +411,7 @@ pub const PER_DISPLAY: &[&str] = {
         let mut i = 0;
         while i < DESCRIPTORS.len() {
             let key = DESCRIPTORS[i].key;
-            if music_key(key) {
+            if music_key(key) || alignment_key(key) {
                 keys[count] = key;
                 count += 1;
             }
@@ -406,30 +422,35 @@ pub const PER_DISPLAY: &[&str] = {
     KEYS.0.split_at(KEYS.1).0
 };
 
+const OFFSET_LIMIT: f32 = 10_000.;
+const MIN_SCALE: f32 = 0.25;
+const MAX_SCALE: f32 = 4.;
+const MAX_DELAY: f32 = 100.;
+
 settings! {
-    "Colours" {
-        color_mode: usize(0, COLOR_MODES) Everywhere "Colours",
-            "Use the PS3's monthly colours or pick your own.";
+    "Colors" {
+        color_mode: usize(0, COLOR_MODES) Everywhere "Colors",
+            "Use the PS3's monthly colors or pick your own.";
         month: usize(0, MONTHS) Everywhere "Month",
-            "The PS3 changes colour every month. Pick one to keep it.", if "color_mode" == "month";
+            "The PS3 changes color every month. Pick one to keep it. It still looks different at night, unless you set Time of day.", if "color_mode" == "month";
         time_of_day: usize(0, TIMES) Everywhere "Time of day",
             "The PS3 gets darker at night and warmer at dawn and dusk.";
-        color_top: Rgb(Rgb::hex(0x0b3d91)) Everywhere "Top colour",
-            "Background colour at the top of the screen.", if "color_mode" == "custom";
-        color_bottom: Rgb(Rgb::hex(0x5cb4e9)) Everywhere "Bottom colour",
-            "Background colour at the bottom of the screen.", if "color_mode" == "custom";
-        color_night: bool(false) Everywhere "Other colours at night",
-            "Two more colours from about 6 in the evening to 6 in the morning, when Time of day follows the clock.", if "color_mode" == "custom";
-        color_night_top: Rgb(Rgb::hex(0x04060f)) Everywhere "Top colour at night",
-            "Background colour at the top of the screen at night.", if "color_night" == "true";
-        color_night_bottom: Rgb(Rgb::hex(0x1d2b5c)) Everywhere "Bottom colour at night",
-            "Background colour at the bottom of the screen at night.", if "color_night" == "true";
+        color_top: Rgb(Rgb::hex(0x0b3d91)) Everywhere "Top color",
+            "Background color at the top of the screen.", if "color_mode" == "custom";
+        color_bottom: Rgb(Rgb::hex(0x5cb4e9)) Everywhere "Bottom color",
+            "Background color at the bottom of the screen.", if "color_mode" == "custom";
+        color_night: bool(false) Everywhere "Other colors at night",
+            "Two more colors from about 6 in the evening to 6 in the morning, when Time of day follows the clock.", if "color_mode" == "custom";
+        color_night_top: Rgb(Rgb::hex(0x04060f)) Everywhere "Top color at night",
+            "Background color at the top of the screen at night.", if "color_night" == "true";
+        color_night_bottom: Rgb(Rgb::hex(0x1d2b5c)) Everywhere "Bottom color at night",
+            "Background color at the bottom of the screen at night.", if "color_night" == "true";
         hue_shift: f32(0.0, -180.0, 180.0, 1.0) Everywhere "Hue shift",
-            "Rotates the background colours, in degrees.";
-        hue_cycle: f32(0.0, 0.0, 60.0, 0.5) Everywhere "Colour cycle",
-            "Turns through all colours, in degrees per second. 0 is off, 6 takes a minute.";
+            "Rotates the background colors, in degrees.";
+        hue_cycle: f32(0.0, 0.0, 60.0, 0.5) Everywhere "Color cycle",
+            "Turns through all colors, in degrees per second. 0 is off, 6 takes a minute.";
         saturation: f32(1.0, 0.0, 2.0, 0.05) Everywhere "Saturation",
-            "0 is greyscale, 1 is the original.";
+            "0 is grayscale, 1 is the original.";
         brightness: f32(1.0, 0.0, 2.0, 0.05) Everywhere "Background brightness",
             "1 is the original.";
     }
@@ -440,10 +461,14 @@ settings! {
         wave_thickness: f32(1.0, 0.1, 4.0, 0.05) Everywhere "Thickness", "How far the folds spread apart. 1 is the original.";
         wave_brightness: f32(1.0, 0.0, 4.0, 0.05) Everywhere "Brightness", "Overall brightness of the ribbon.";
         wave_edge_glow: f32(1.0, 0.0, 4.0, 0.05) Everywhere "Edge glow", "Strength of the thin bright lines along the folds.";
-        wave_color: Rgb(Rgb::WHITE) Everywhere "Colour", "Tint of the ribbon. White is the original.";
+        wave_color: Rgb(Rgb::WHITE) Everywhere "Color", "Tint of the ribbon. White is the original.";
         wave_position: f32(0.0, -1.0, 1.0, 0.01) Everywhere "Vertical position", "Moves the wave down (negative) or up.";
         wave_offset: f32(0.0, -1.0, 1.0, 0.01) Everywhere "Horizontal position", "Moves the wave left (negative) or right.";
         wave_scale: f32(1.0, 0.25, 4.0, 0.05) Everywhere "Size", "Zooms the wave and the sparkles.";
+        tall_fill: f32(0.0, 0.0, 1.0, 0.05) Everywhere "Fill tall screens",
+            "Shows more of the wave and lets it swing higher on screens narrower than 16:9. 0 keeps the original view.";
+        wave_twist: f32(0.0, 0.0, 2.0, 0.05) Everywhere "Twist",
+            "Turns the wave around its own length so it folds and loops. 0 is the original.";
         wave_tilt: f32(0.0, -180.0, 180.0, 1.0) Everywhere "Tilt", "Rotates the wave, in degrees.";
     }
     "Sparkles" {
@@ -455,7 +480,7 @@ settings! {
         sparkle_drift: f32(0.0, -1.0, 1.0, 0.05) Everywhere "Drift", "Lets sparkles fall like snow (negative) or rise like embers.";
         sparkle_brightness: f32(1.0, 0.0, 4.0, 0.05) Everywhere "Brightness", "1 is the original.";
         sparkle_speed: f32(1.0, 0.0, 4.0, 0.05) Everywhere "Speed", "How fast sparkles drift and twinkle.";
-        sparkle_color: Rgb(Rgb::WHITE) Everywhere "Colour", "Tint of the sparkles. White is the original.";
+        sparkle_color: Rgb(Rgb::WHITE) Everywhere "Color", "Tint of the sparkles. White is the original.";
     }
     "Effects" {
         rotation: usize(0, ROTATIONS) DesktopOnly "Rotation", "Turns the whole picture, for displays that stand on their side or hang upside down.";
@@ -481,16 +506,18 @@ settings! {
             "How strongly guitar riffs and melodies run through the wave. 0 turns it off.", if "music_mode" == "auto|manual";
         music_spin: f32(1.0, 0.0, 3.0, 0.05) Everywhere "Spin speed",
             "How fast the wave turns when a look makes it spin. Loud and quick music still turns it faster. 0 stops it.", if "music_mode" == "auto|manual";
-        music_colors: f32(1.0, 0.0, 2.0, 0.05) Everywhere "Music colours",
-            "How far chords, drops and mood change the colours of the whole picture. Your own return after the music. 0 keeps them.", if "music_mode" == "auto|manual";
-        music_color_source: usize(0, MUSIC_SOURCES) DesktopOnly "Colours come from",
-            "Use colours from the album cover when the player shares one. Otherwise the music chooses them.", if "music_enabled" == "true";
-        music_color_shape: usize(0, MUSIC_SHAPES) Everywhere "Colour shape",
-            "How the colours spread. Clouds swell with the bass and drift with the melody. Auto takes turns between Clouds and From the wave.", if "music_mode" == "auto|manual";
+        music_colors: f32(1.0, 0.0, 2.0, 0.05) Everywhere "Music colors",
+            "How far chords, drops and mood change the colors of the whole picture. Your own return after the music. At 0, Auto still shifts them a little.", if "music_mode" == "auto|manual";
+        music_color_source: usize(0, MUSIC_SOURCES) Everywhere "Colors come from",
+            "If the player shares no album art, the music sets the colors. Choose My own colors to keep the ones you set under Colors.", if "music_enabled" == "true",
+            android "Colors come from",
+            "Android shares album art only with apps that have notification access. Without album art, the music sets the colors. Choose My own colors to keep the ones you set under Colors.";
+        music_color_shape: usize(0, MUSIC_SHAPES) Everywhere "Color shape",
+            "How the colors spread. Clouds swell with the bass and drift with the melody. Auto takes turns between Clouds and From the wave.", if "music_mode" == "auto|manual";
         music_darkness: f32(1.0, 0.0, 2.0, 0.05) Everywhere "Dark moments",
             "How dark the background gets in quiet passages and before a drop. 0 keeps it as bright as usual.", if "music_mode" == "auto|manual";
         music_settle: f32(2.0, 0.2, 10.0, 0.1) Everywhere "Settling time",
-            "Seconds until the wave and the colours are back to normal after the music.", if "music_mode" == "auto|manual";
+            "Seconds until the wave and the colors are back to normal after the music.", if "music_mode" == "auto|manual";
         music_form: usize(1, MUSIC_FORMS) Everywhere "Wave shape",
             "What the wave turns into while music plays. It turns back when the music gets quiet or stops.", if "music_mode" == "manual";
         music_flow: usize(0, MUSIC_FLOWS) Everywhere "Movement",
@@ -505,14 +532,14 @@ settings! {
             "Whether the extra ribbons are smooth or take the form of the sound.", if "music_mode" == "manual";
         music_afterglow: f32(1.0, 0.0, 2.0, 0.05) Everywhere "Afterglow",
             "Light that the wave leaves behind. It floats away, and every beat pushes it.", if "music_mode" == "manual";
-        music_afterglow_colors: usize(0, MUSIC_COLORS) Everywhere "Afterglow colours",
-            "The colours of the light that the wave leaves behind.", if "music_mode" == "manual";
+        music_afterglow_colors: usize(0, MUSIC_COLORS) Everywhere "Afterglow colors",
+            "The colors of the light that the wave leaves behind.", if "music_mode" == "manual";
         music_light: f32(1.0, 0.0, 2.0, 0.05) Everywhere "Light pulse",
             "How much the wave, background and glow brighten with the beat.", if "music_mode" == "manual";
-        music_color_range: usize(0, MUSIC_RANGES) Everywhere "Light and colours listen to",
-            "The part of the music that drives the light pulse and the music colours. Auto picks one that is free.", if "music_mode" == "manual";
+        music_color_range: usize(0, MUSIC_RANGES) Everywhere "Light and colors listen to",
+            "The part of the music that drives the light pulse and the music colors. Auto picks one that is free.", if "music_mode" == "manual";
         music_shimmer: f32(1.0, 0.0, 2.0, 0.05) Everywhere "Shimmer",
-            "Colours like mother-of-pearl that high notes play over the folds.", if "music_mode" == "manual";
+            "Colors like mother-of-pearl that high notes play over the folds.", if "music_mode" == "manual";
         music_sparkles: f32(1.0, 0.0, 2.0, 0.05) Everywhere "Sparkle bursts",
             "How much sparkles flare on beats and high notes.", if "music_mode" == "manual";
         music_births: f32(1.0, 0.0, 3.0, 0.05) Everywhere "Sparkle spawning",
@@ -534,9 +561,11 @@ settings! {
         limit_frame_rate: bool(false) AppOnly "Limit the frame rate",
             "Without a limit, the wave is drawn as often as your display shows a new picture. A limit saves power.";
         frame_rate: f32(60.0, 1.0, 1000.0, 1.0) AppOnly "Most frames per second",
-            "The PS3 draws 60.", if "limit_frame_rate" == "true";
-        calm_frame_rate: bool(true) WindowsOnly "Save power without music",
-            "While no music moves the wave, displays with 240 Hz or more show about 120 frames per second. Off shows all of them.";
+            "60 is the rate of the PS3.", if "limit_frame_rate" == "true";
+        calm_frame_rate: bool(true) AppOnly "Save power without music",
+            "While no music moves the wave, displays with 240 Hz or more show about 120 frames per second. Off shows all of them.",
+            android "Save power without music",
+            "While no music moves the wave, it is drawn about 60 times per second. Off draws it as often as your display shows a new picture.";
         follow_engine_limit: bool(false) EngineOnly "Use Wallpaper Engine's frame limit",
             "Without it, the wave is drawn as often as your display shows a new picture.";
         render_scale: f32(1.0, 0.25, 4.0, 0.05) Everywhere "Resolution",
@@ -547,9 +576,25 @@ settings! {
         pause_on_battery: bool(false) AppOnly "Pause on battery", "Stops the animation while the PC runs on battery.",
             android "Pause in battery saver", "Hold one picture while Android’s battery saver is on.";
     }
+    "Displays" {
+        seamless: bool(false) WindowsOnly "One picture across displays",
+            "Uses the shared settings. Your separate picture, music and frame rate choices return when you switch this off.";
+        desk_x: f32(0.0, -OFFSET_LIMIT, OFFSET_LIMIT, 1.0) WindowsOnly "Across", "Change in the center of the display in millimeters to the right.";
+        desk_y: f32(0.0, -OFFSET_LIMIT, OFFSET_LIMIT, 1.0) WindowsOnly "Down", "Change in the center of the display in millimeters down.";
+        desk_scale: f32(1.0, MIN_SCALE, MAX_SCALE, 0.001) WindowsOnly "Scale", "Pixels per millimeter as a multiple of the estimate.";
+        desk_delay: f32(0.0, 0.0, MAX_DELAY, 1.0) WindowsOnly "Delay (ms)", "Hold back a faster display by this many milliseconds.";
+    }
 }
 
 impl Settings {
+    /// Apply the very same limits to pointer and keyboard edits as to hand-edited display sections.
+    pub fn constrain_alignment(&mut self) {
+        self.desk_x = self.desk_x.clamp(-OFFSET_LIMIT, OFFSET_LIMIT);
+        self.desk_y = self.desk_y.clamp(-OFFSET_LIMIT, OFFSET_LIMIT);
+        self.desk_scale = self.desk_scale.clamp(MIN_SCALE, MAX_SCALE);
+        self.desk_delay = self.desk_delay.clamp(0., MAX_DELAY);
+    }
+
     /// Calendar month to show, or `None` to follow the calendar.
     pub fn fixed_month(&self) -> Option<u32> {
         (self.month > 0).then_some(self.month as u32)
@@ -572,12 +617,29 @@ impl Settings {
         self.rotation as u32 % 4
     }
 
+    /// The phone's square crop gives way to the shared view. The scene uses the same
+    /// scale to budget the rows of the wave texture on all platforms.
+    pub fn portrait_scale(&self, width: u32, height: u32) -> f32 {
+        let square = width.max(1).min(height.max(1)) as f32 / height.max(1) as f32;
+        square + (1.0 - square) * self.tall_fill
+    }
+
     pub fn custom_colors(&self) -> bool {
         self.color_mode == 1
     }
 
     pub fn use_cover(&self) -> bool {
         self.music_enabled && self.music_color_source == 1 && self.music_strength > 0.0
+    }
+
+    /// Whether the picture keeps the colours that the user has set, whatever plays.
+    pub fn keeps_colors(&self) -> bool {
+        self.music_color_source == 2
+    }
+
+    /// Whether music changes the colours of the whole picture.
+    pub fn music_may_color(&self) -> bool {
+        self.music_enabled && self.music_colors > 0.0 && self.music_strength > 0.0 && !self.keeps_colors()
     }
 
     /// How much faster than the console's wave anything moves across the picture while nothing plays. The numbers are
@@ -619,6 +681,9 @@ impl Settings {
                 continue;
             }
             let result = match line.split_once('=') {
+                Some((key, _)) if alignment_key(key.trim()) => {
+                    Err(format!("{} belongs in a display section", key.trim()))
+                }
                 Some((key, value)) => {
                     settings.set(key.trim(), value.trim()).map_err(|e| format!("{e}: {}", key.trim()))
                 }
@@ -635,9 +700,9 @@ impl Settings {
     pub fn to_text(&self) -> String {
         let mut out = String::new();
         let mut group = "";
-        for d in DESCRIPTORS.iter().filter(|d| d.scope != Scope::EngineOnly) {
-            if d.group != group {
-                group = d.group;
+        for d in DESCRIPTORS.iter().filter(|d| d.scope != Scope::EngineOnly && !alignment_key(d.key)) {
+            if d.stored_group() != group {
+                group = d.stored_group();
                 let _ = writeln!(out, "{}[{group}]", if out.is_empty() { "" } else { "\n" });
             }
             let range = match d.kind {
@@ -657,6 +722,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn fill_is_next_to_size_on_each_platform_and_per_display() {
+        let at = DESCRIPTORS.iter().position(|d| d.key == "tall_fill").unwrap();
+        let fill = &DESCRIPTORS[at];
+        assert_eq!(fill.group, "Wave");
+        assert_eq!(fill.scope, Scope::Everywhere);
+        assert_eq!(fill.android, Some((fill.label, fill.help)));
+        assert_eq!(DESCRIPTORS[at - 1].key, "wave_scale");
+        let twist = &DESCRIPTORS[at + 1];
+        assert_eq!(twist.key, "wave_twist");
+        assert_eq!(twist.group, "Wave");
+        assert_eq!(twist.scope, Scope::Everywhere);
+        assert_eq!(twist.android, Some((twist.label, twist.help)));
+        assert_eq!(Settings::default().wave_twist, 0.);
+        assert_eq!(DESCRIPTORS[at + 2].key, "wave_tilt");
+        assert!(PICTURE.windows(2).any(|keys| keys == ["wave_scale", fill.key]));
+    }
+
+    #[test]
     fn phone_scope_preserves_the_desktop_filters() {
         let descriptor = |key: &str| DESCRIPTORS.iter().find(|d| d.key == key).unwrap();
         let covered = descriptor("pause_when_covered");
@@ -667,7 +750,12 @@ mod tests {
         let music = descriptor("music_enabled");
         assert_ne!(music.android.unwrap().1, music.help);
         assert!(descriptor("music_ripples").android.is_some());
-        assert!(descriptor("music_color_source").android.is_none());
+        for key in ["music_color_source", "calm_frame_rate"] {
+            let d = descriptor(key);
+            assert!(d.android.is_some_and(|(_, help)| help != d.help), "{key}");
+        }
+        assert_eq!(descriptor("calm_frame_rate").scope, Scope::AppOnly);
+        assert_eq!(descriptor("music_color_source").scope, Scope::Everywhere);
         let power = descriptor("pause_on_battery");
         assert_eq!(power.scope, Scope::AppOnly);
         assert_ne!(power.android.unwrap().0, power.label);

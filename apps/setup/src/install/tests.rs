@@ -1,5 +1,6 @@
 //! Real Windows files, shell links and per-user registry values, all under private test roots.
 use super::*;
+use crosswave_scene::import;
 use std::sync::Mutex;
 use windows::{
     Win32::System::Registry::{HKEY_CURRENT_USER, RegDeleteTreeW},
@@ -21,7 +22,7 @@ fn isolated(test: impl FnOnce(&mut Plan)) {
         shortcut: root.join("Crosswave.lnk"),
         settings: root.join("Settings"),
         options: Options::parse(Path::new("setup.exe"), args).unwrap().unwrap(),
-        keep: false,
+        source: Source::default(),
         startup: true,
     };
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| test(&mut plan)));

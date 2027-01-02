@@ -12,13 +12,23 @@ use crate::Result;
 /// Names another pack, for development.
 const OVERRIDE: &str = "CROSSWAVE_PACK";
 
-fn read(path: &Path) -> Result<Assets> {
+fn read(path: &Path) -> Result<(Vec<u8>, Assets)> {
     let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    Ok(Assets::from_bytes(&bytes).map_err(|e| format!("{}: {e}", path.display()))?)
+    let assets = Assets::from_bytes(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok((bytes, assets))
+}
+
+pub fn load() -> Result<Assets> {
+    find().map(|(_, assets)| assets)
+}
+
+/// The pack as it is on the drive.
+pub fn bytes() -> Result<Vec<u8>> {
+    find().map(|(bytes, _)| bytes)
 }
 
 /// The user's own choice comes first, then the pack that setup puts next to the program.
-pub fn load() -> Result<Assets> {
+fn find() -> Result<(Vec<u8>, Assets)> {
     if let Some(path) = env::var_os(OVERRIDE) {
         return read(Path::new(&path));
     }

@@ -1,5 +1,5 @@
 //! Build the native libraries first. Gradle packages only the ABIs built in this run.
-use crate::{Result, root, run, target_dir};
+use crate::{Result, dist, private_paths, root, run, target_dir};
 use std::{
     env, fs,
     path::{Path, PathBuf},
@@ -18,6 +18,11 @@ pub fn build() -> Result {
         .ok_or("Set ANDROID_HOME to the Android SDK")?;
     let clang = clang(&sdk)?;
     let project = root().join("apps/android");
+    // The name of the finished file comes from Cargo, and what Android shows comes from Gradle.
+    let version = format!("versionName = \"{}\"", env!("CARGO_PKG_VERSION"));
+    if !fs::read_to_string(project.join("app/build.gradle.kts"))?.contains(&version) {
+        return Err(format!("app/build.gradle.kts needs {version}, like Cargo.toml").into());
+    }
     let libs = project.join("app/src/main/jniLibs");
     let mut abis = Vec::new();
     for (target, abi) in [(ARM, "arm64-v8a"), (X86, "x86_64")] {
@@ -30,7 +35,8 @@ pub fn build() -> Result {
         }
         // Drive clang directly. On Windows the .cmd wrappers can truncate long linker lines.
         let linker = format!("CARGO_TARGET_{}_LINKER", target.replace('-', "_").to_uppercase());
-        let flags = format!("-Clink-arg=--target={target}29\x1f-Clink-arg=-Wl,-z,max-page-size=16384");
+        let flags =
+            format!("-Clink-arg=--target={target}29\x1f-Clink-arg=-Wl,-z,max-page-size=16384{}", private_paths());
         run(Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
             .args(["build", "--offline", "--release", "-j", "4", "-p", "crosswave-android", "--target", target])
             .env(linker, &clang)
@@ -59,9 +65,7 @@ pub fn build() -> Result {
     if !status.success() {
         return Err(format!("Gradle failed ({status})").into());
     }
-    let dist = root().join("dist");
-    fs::create_dir_all(&dist)?;
-    let apk = dist.join("Crosswave.apk");
+    let apk = dist::folder()?.join(dist::ANDROID);
     fs::copy(project.join("app/build/outputs/apk/release/app-release.apk"), &apk)?;
     eprintln!("Built {}", apk.display());
     Ok(())

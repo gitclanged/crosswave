@@ -2,7 +2,7 @@
 
 use crosswave_assets::Assets;
 use crosswave_core::{clock::LocalTime, displays, music::Analyser, settings::Settings};
-use crosswave_scene::{Scene, pass::Language, views::History};
+use crosswave_scene::{Scene, pass::Language, timing::Timeline, views::History};
 
 use crate::renderer::Uploads;
 
@@ -118,25 +118,64 @@ fn assign<T>(
 pub struct Show {
     pub scene: Box<Scene>,
     pub uploads: Uploads,
+    pub timeline: Option<Box<Timeline>>,
+    delay: f32,
     analyser: Option<Box<Analyser>>,
     active: bool,
     listening: bool,
+    /// A new, edited or resumed show needs one frame even if its clock has not moved.
+    invalidated: bool,
 }
 
 impl Show {
     pub fn new(assets: &Assets, settings: &Settings) -> crate::Result<Self> {
         let mut scene = Box::new(Scene::new(assets, Language::Hlsl)?);
         scene.set_settings(settings);
-        Ok(Self { scene, uploads: Uploads::default(), analyser: None, active: false, listening: false })
+        Ok(Self {
+            scene,
+            uploads: Uploads::default(),
+            timeline: None,
+            delay: 0.,
+            analyser: None,
+            active: false,
+            listening: false,
+            invalidated: true,
+        })
+    }
+
+    pub fn delay(&mut self, longest: f32) {
+        // Delays are rounded to whole images, by up to half an image more.
+        self.delay = longest + 9.;
+        if longest > 0. {
+            self.timeline.get_or_insert_default();
+        } else if self.timeline.take().is_some() {
+            self.scene.forget_uploads();
+        }
+    }
+
+    pub fn advance(&mut self, seconds: f32, now: LocalTime) {
+        if seconds == 0. && !self.invalidated {
+            // Another display can ask for this same moment in a later drawing round.
+            // Advancing again would both discard the shared wave and repeat the last beat.
+            return;
+        }
+        self.invalidated = false;
+        self.scene.advance(seconds, now);
+        if let Some(history) = &mut self.timeline {
+            history.record(&mut self.scene, seconds, self.delay);
+        }
     }
 
     fn split(&self) -> Self {
         Self {
             scene: self.scene.clone(),
             uploads: Uploads::default(),
+            timeline: None,
+            delay: 0.,
             analyser: self.analyser.clone(),
             active: self.active,
             listening: self.listening,
+            invalidated: true,
         }
     }
 }
@@ -193,14 +232,22 @@ impl Shows {
             .ok_or("a show was assigned twice")?;
             let settings = &layout.motion[index];
             show.scene.keep_outputs(0);
-            let mut changed = !matches!(source, Source::Keep(i) if self.layout.motion.get(i) == Some(settings));
+            let motion_changed = !matches!(source, Source::Keep(i) if self.layout.motion.get(i) == Some(settings));
+            let mut changed = motion_changed;
             for (i, view) in layout.views.iter().enumerate().filter(|(_, v)| v.show == index) {
                 show.scene.restore_history(i, history[i]);
                 changed |= !matches!(views[i], Source::Keep(j) if self.layout.views[j].settings == view.settings);
             }
             if changed {
                 show.scene.set_settings(settings);
+                show.invalidated = true;
             }
+            if motion_changed {
+                show.timeline = None;
+            }
+            show.delay(
+                layout.views.iter().filter(|v| v.show == index).map(|v| v.settings.desk_delay).fold(0., f32::max),
+            );
             if !settings.music_enabled {
                 show.analyser = None;
                 show.listening = false;
@@ -224,6 +271,7 @@ impl Shows {
                 resumed.scene.resume_with(&other.scene);
             }
             let show = &mut self.live[i];
+            show.invalidated |= active && !show.active;
             show.active = active;
             if show.listening && !listen {
                 if let Some(analyser) = &mut show.analyser {
@@ -241,11 +289,15 @@ impl Shows {
         self.live.iter_mut().filter(|s| s.listening).map(|s| &mut **s.analyser.get_or_insert_default())
     }
 
+    /// Whether any show needs to advance even at the same moment.
+    pub fn needs_frame(&self) -> bool {
+        self.live.iter().any(|show| show.active && show.invalidated)
+    }
+
     /// Whether any of them wants to know if a player plays, and whether any wants the cover of its song.
     pub fn needs_player(&self) -> (bool, bool) {
         let listening = || self.live.iter().zip(&self.layout.motion).filter(|(show, _)| show.listening);
-        let colours = |motion: &Settings| motion.music_colors > 0.0 && motion.music_strength > 0.0;
-        (listening().any(|(_, motion)| colours(motion)), listening().any(|(_, motion)| motion.use_cover()))
+        (listening().any(|(_, motion)| motion.music_may_color()), listening().any(|(_, motion)| motion.use_cover()))
     }
 
     pub fn set_playing(&mut self, playing: bool) {
@@ -265,7 +317,7 @@ impl Shows {
                 let levels = sound.follow(seconds, motion);
                 show.scene.set_sound(levels, sound);
             }
-            show.scene.advance(seconds, now);
+            show.advance(seconds, now);
         }
     }
 }

@@ -16,6 +16,7 @@ flowchart TD
     core[crosswave-core<br>settings and simulation] --> scene
     scene -->|programs, textures, passes| app[apps/wallpaper<br>Direct3D 11]
     scene -->|the same, through crosswave-web| we[wallpaper-engine<br>WebGL 2]
+    app -->|crosswave-export, with the user's look| we
     scene -->|the same, through crosswave-android| phone[apps/android<br>OpenGL ES 3]
 ```
 
@@ -23,18 +24,19 @@ flowchart TD
 
 | Path | Task | May depend on |
 |---|---|---|
-| `crates/crosswave-core` | Settings table, clock and colour schedule, cloth, wave surface, sparkles, music analyser | nothing |
+| `crates/crosswave-core` | Settings table, clock and color schedule, cloth, wave surface, sparkles, music analyzer | nothing |
 | `crates/crosswave-firmware` | Opens a PUP and its formats. Treats every byte as hostile. | small crypto and zlib crates |
 | `crates/crosswave-assets` | The asset pack: what the wallpaper needs from the firmware, in one file | `firmware` |
 | `crates/crosswave-rsx` | Translates the console's shader microcode to HLSL or GLSL | nothing |
 | `crates/crosswave-scene` | Turns pack and settings into programs, textures and a list of passes per image. Makes the pack from an update file (`import`) | the four above |
 | `crates/crosswave-web` | The scene as WebAssembly with a plain C interface | `scene` |
+| `crates/crosswave-export` | Puts the wallpaper into Wallpaper Engine: finds it, writes the folder, locks the pack. Carries the finished page in release builds | `core`, `assets` |
 | `crates/crosswave-android` | The scene as a native library for Android: OpenGL ES renderer, music, import, video export | `scene` |
-| `crates/crosswave-ui` | Windows 11 controls, menus and the colour picker, drawn with Direct2D | nothing |
-| `apps/wallpaper` | Direct3D 11 renderer, desktop window, tray icon, settings window | `scene`, `ui` |
-| `apps/setup` | Installer and uninstaller, contains both builds of the wallpaper | `assets`, `scene`, `ui` |
+| `crates/crosswave-ui` | Windows 11 controls, menus and the color picker, drawn with Direct2D | nothing |
+| `apps/wallpaper` | Direct3D 11 renderer, desktop window, tray icon, settings window | `scene`, `ui`, `export` |
+| `apps/setup` | Two programs with one wizard: the installer and uninstaller with both builds of the wallpaper, and the installer for Wallpaper Engine | `assets`, `scene`, `ui`, `export` |
 | `apps/android` | The Android app and wallpaper service in Kotlin | `crosswave-android` |
-| `wallpaper-engine` | WebGL 2 renderer and the link to Wallpaper Engine's settings | `web` |
+| `wallpaper-engine` | The page: WebGL 2 renderer and the link to Wallpaper Engine's settings | `web` |
 | `xtask` | Build commands | everything |
 | `tools/re` | Scripts that check our understanding against the user's own firmware | not part of the product |
 
@@ -49,8 +51,8 @@ flowchart TD
 
    | Pass | Target | How often |
    |---|---|---|
-   | background | 64 × 32, with music colours 256 × 128 | every 26 ms |
-   | wave | size of the upright picture × resolution setting, two channels | every image |
+   | background | 64 × 32, with music colors 256 × 128 | every 26 ms |
+   | wave | upright picture, fewer rows with portrait fill, × resolution setting, two channels | every image |
    | glare, spread_x, spread_y, glow | up to 256 × 64 | every 26 ms |
    | picture: background + wave, tone curve, glow | screen | every image |
    | sparkles, sparkles_glare | screen | every image |
@@ -64,8 +66,31 @@ at turned coordinates, and the sparkles are drawn in their turned places.
 
 The console's own shaders for the background, the wave and the sparkles run inside small wrappers in
 `crates/crosswave-scene/src/glue`. The wrappers, and our own shaders for the tone curve, the glare and the final picture,
-are written once, in a subset that both shader languages accept. The app keeps compiled shaders in `shaders.bin`, so only the first start
+are written once, in a subset that both shader languages accept. A build script leaves their comments out of the programs. The app keeps compiled shaders in `shaders.bin`, so only the first start
 compiles them.
+
+### Tall screens
+
+The frame depends on the upright shape of the whole picture, before cropping it for individual displays.
+`camera::Framing` leaves 16:9 and wider views alone. On narrower displays the slider recovers most of the missing
+length, leaving the ends of the wave out of sight. Android also eases out of its square portrait crop. The simulation
+keeps running when the shape changes.
+
+Three weighted averages across the cloth give its slope and bow. The wave shader emphasizes these broad curves by
+moving all the folds at a given horizontal position together, before tilt. The sound shapes get more vertical room
+as the extra swing fades out. Sparkle centers follow the same curves, with separate scaling for the corners to keep
+them round. The background uses the center of the month's picture, including for Android's color hints. The gradient
+and music colors still cover the screen. The light and the music colors follow the new wave positions.
+
+Twist turns each strand around a moving axis after the sound shapes the cloth. The vertex shader turns both tangents
+with it, including the change of angle and height along the strand, so the same lighting picks out the edges. Each
+extra ribbon has its own turn before it blends back into the wave. The clock counts the cloth's steps and the fraction
+in between. Delayed displays keep that time with the control net. Sparkles start at the turned points and then fly
+freely. As the loops open, they take over from the broad swing. The camera gives them more height on tall displays
+while the background crop and Android's color hints stay the same.
+
+To keep the cost of drawing the larger wave down, the wave texture retains its width and uses fewer rows in portrait.
+At full fill it is square before the resolution setting. The final picture and the sparkles still use every screen pixel.
 
 ## Music
 
@@ -110,8 +135,8 @@ names every setting of the visualizer. For Auto, `director` has ten acts, which 
 The mood follows the density of beats, the high notes and the loudness. A new act starts on a beat, and its strengths
 follow the mood. The result is a copy of the settings, so the rest of the program does not know who made the choice.
 
-**Music colours.** With samples, `crosswave_core::harmony` places the chord on the circle of fifths. Neighbouring chords
-give neighbouring hues. `crosswave_scene::colors` keeps the last clear chord and adds a slow drift, a third of a turn on
+**Music colors.** With samples, `crosswave_core::harmony` places the chord on the circle of fifths. Neighboring chords
+give neighboring hues. `crosswave_scene::colors` keeps the last clear chord and adds a slow drift, a third of a turn on
 a drop and a little warmth or cold from the bass and treble. These also work with Wallpaper Engine's bands alone.
 It keeps 24 hues an eighth of a second apart, counting whole turns so the spline can cross the end of the circle.
 
@@ -120,32 +145,32 @@ a part of the wave, or for *Bands* in the ripple direction. Before that they ben
 *Swirl* twists it around the middle. Then five soft clouds push the ink away or draw it in, and turn its hue a little.
 Two of them swell with the bass, two with the middle and one with the high notes, and each wanders faster the more it
 hears. No step is strong enough to fold the picture, because a fold looks like a whirl with an edge. The console's 64 ×
-32 pixels are too few for such shapes, so music colours have a texture of their own. `Colours::build` decides how much
+32 pixels are too few for such shapes, so music colors have a texture of their own. `Colours::build` decides how much
 of each there is. It compares the last second with the last eight: while a song builds up, the picture shows up to two
-seconds of the spline, so that colours sweep across. At other times it shows half of that and the hue moves more slowly,
+seconds of the spline, so that colors sweep across. At other times it shows half of that and the hue moves more slowly,
 which leaves no visible edge. Another part of the wave takes over on a beat and over two seconds. The same place decides
 how dark the picture gets. The darkness starts between the clouds and far from that part of the wave. They match the
-lightness of the colours on screen and limit peaks that would add glare before undoing the tone curve. The glow and the
+lightness of the colors on screen and limit peaks that would add glare before undoing the tone curve. The glow and the
 afterglow can then use the same background as usual. The wave and sparkles take a faint opposite tint. In silence the
 history holds still while the mix fades away over the settling time. At zero the scene uses the original shaders and
-uniforms. A player that says it is playing keeps the colours through a silence, as bright as the song usually was. That
+uniforms. A player that says it is playing keeps the colors through a silence, as bright as the song usually was. That
 ends after four times as long as there was music before, and after 90 seconds at the latest: the player may be muted.
 
-**Players and album covers.** On Windows, a visible display with music colours starts one shared reader. It runs in its
+**Players and album art.** On Windows, a visible display with music colors starts one shared reader. It runs in its
 own WinRT apartment and listens for changes to the media sessions, playback and media properties. It prefers a playing
-session, then the current one. It tells whether one is playing, and reads the thumbnail only if a display uses album
-colours. Two short retries after an event allow for a late cover. WIC reads at most 8 MiB and scales images of up to
+session, then the current one. It reports playback and reads the thumbnail only if a display uses album art.
+It retries twice in case the image arrives late. WIC reads at most 8 MiB and scales images of up to
 4096 pixels on each side to 64 × 64. Only the latest palette reaches the drawing thread. The reader closes when the last
 display that needs it pauses or disappears. In debug builds, `CROSSWAVE_COVER_FILE` supplies a picture instead,
 including for `--screenshot`.
 
 Wallpaper Engine sends thumbnail and playback events to the page. A small canvas supplies the same RGBA pixels to
-`crosswave_core::cover`. It weighs the centre more than the edges, ignores transparent pixels and groups similar colours
-in OKLab. Up to five colours share the chord circle, and each passes into the next over a wide stretch, or a cover of
-two colours would have an edge across the screen. The background, wave, sparkles, afterglow and shimmer sample that
-circle. They take the place of the user's own colours, because orange light on a cyan wave would be grey. Hues as far
-apart as red and blue fade through neutral. A new cover or the return to music colours takes 1.5 seconds, starting from
-the colours on screen even if another change is still under way.
+`crosswave_core::cover`. It weighs the center more than the edges, ignores transparent pixels and groups similar colors
+in OKLab. Up to five colors share the chord circle, and each passes into the next over a wide stretch. This keeps
+two-color album art from creating an edge across the screen. The background, wave, sparkles, afterglow and shimmer
+sample that circle. The colors from the album art replace the user's own colors, because orange light on a cyan wave
+would be gray. Hues as far apart as red and blue fade through neutral. A switch to new album art or back to music
+colors takes 1.5 seconds, starting from the colors on screen even if another change is still under way.
 
 **Show.** `crosswave_scene::show` holds what lasts longer than a sound: the afterglow's movement, the spin, extra ribbons,
 the ripples that beats and the notes of a riff send along the wave, and what happens to the sparkles in the air. It notices when a song with
@@ -172,7 +197,7 @@ the afterglow, and the native app frees its textures.
 
 On Windows the sound comes from one WASAPI loopback on the default output. A short-lived thread opens it, because that
 takes about 0.2 s. Windows tells the app when the default output changes, because asking for it stalls a whole image on
-fast displays. Once per drawing round the drawing thread passes each packet to the analyser of every visible show
+fast displays. Once per drawing round the drawing thread passes each packet to the analyzer of every visible show
 that uses music. When the last such display is covered, hidden or disconnected, the app closes the device.
 
 ## The native app
@@ -201,9 +226,69 @@ pauses when all its displays are covered. All active shows always advance togeth
 
 When settings or displays change, unchanged groups keep their shows first. A display with new settings keeps its
 previous show if free, so dragging a slider updates it in place. Splitting a group copies the running scene and
-analyser, keeping the wave in step. Joining an existing group releases the unused show. Direct3D shares programs,
+analyzer, keeping the wave in step. Joining an existing group releases the unused show. Direct3D shares programs,
 fixed textures, samplers, grids and blend states. Each show uploads its own wave, sound trace and sparkles. The
 afterglow belongs to a view and moves with its textures when displays change groups.
+
+### One picture across displays
+
+With the Windows option on, `display.rs` reads the panel dimensions in the connected device's EDID. The portable
+`crosswave_core::desk` module fits the active rectangles in millimeters, accounting for rotation and different pixel
+densities. It adds the saved corrections to each estimate. The bounding rectangle includes gaps. Hidden displays
+leave the layout, while covered ones keep their places. See [decision 0011](adr/0011-one-picture-across-displays.md).
+
+The scene sees the whole rectangle as one view per distinct delay. The shared wave texture takes at most the smallest
+screen's pixel budget at normal resolution. The picture vertex shader maps each screen into the desk before undoing
+rotation. The sparkle placement applies the inverse mapping. This crops every effect together without a desktop-sized
+back buffer. The swap chains, waits and final draws still belong to individual monitors.
+
+Only a non-zero delay allocates a `crosswave_scene::timing::Timeline`. After a step it keeps the control net, current
+sparkle pools, fraction of a step, color transitions and music state. Pools are shared until the next write. The
+renderer borrows the closest sample for a frame and restores the running state straight away. Switching moments
+invalidates the net, sound trace and sparkle uploads together. Each delay has its own glow and afterglow textures.
+
+`align.rs` keeps a draft on the controller thread. Temporary full-screen windows take the place of the desktop
+children during alignment. Direct2D draws millimeter guides or a timed bar on each swap chain and reuses a bitmap of
+the settings controls between edits. Done merges just the calibration by display id through the usual file writer.
+Canceling, losing the device or changing the display layout drops the draft.
+
+For headless checks, a debug Windows build accepts `CROSSWAVE_DESK` with `--screenshot`. Each display is
+`widthxheight,left_mm,top_mm,ppi,delay_ms`. Separate displays with a semicolon. For example,
+`1280x720,0,0,127,0;1280x720,256,0,127,0` puts two touching screens in a `--size 2560x720` composite. Each tile is
+drawn at native size before readback. Choose a composite size with the desk's aspect ratio. With music, the last
+second is also drawn to build up the afterglow. Set `CROSSWAVE_DESK_PROOF` to `guides` or `timing` for the overlay,
+or `whole` to compare against the uninterrupted picture at the same intermediate resolution.
+
+## The export to Wallpaper Engine
+
+`cargo xtask dist` first builds the page: `index.html`, `crosswave.js` and the WebAssembly module, compressed into one
+file. The environment variable `CROSSWAVE_PAGE` hands it to the build script of `crosswave-export`. On the user's PC,
+an export writes five files into a folder of their own in Wallpaper Engine's `projects\myprojects`:
+
+| File | Content |
+|---|---|
+| `index.html`, `crosswave.js` | The page. A mark in its head says that the folder is ours. |
+| `data.js` | The module, the saved presets and the locked asset pack, as text, because a page from the drive cannot load other files |
+| `project.json` | The settings for Wallpaper Engine's panel, with the present look as defaults |
+| `preview.png` | The Crosswave icon on a gradient, drawn during the export |
+
+`crosswave_assets::lock` encrypts the pack for the address of that folder. The page hands `location.href` to the module,
+which brings it into the same form and opens the pack, or shows a text if it cannot. Windows and the browser write the
+same folder in different ways, so the module and the exporter share the code for that. See
+[decision 0012](adr/0012-personal-copies-for-wallpaper-engine.md) for what this is good for and what not.
+
+A saved preset is the choice `saved:<name>` of `music_mode`. The module lays it over the settings of the panel and takes
+it off again when another choice is made.
+
+The app and setup take the same Windows mutex before looking for a project. They keep the parent directories open
+while writing or removing files. A project with a Workshop ID or URL stays untouched even if its page has our mark.
+If Crosswave cannot check the project file, it stops.
+
+The first export to Wallpaper Engine writes all five files in a temporary folder and renames the whole folder in one
+step. An update stages the files inside the project and keeps backups until every rename succeeds. It copies the old
+page before replacing it in one step, so even an interrupted update leaves the mark that identifies the wallpaper.
+Under the mutex, export and removal clean up the five files and their backups in staging folders left by interrupted
+exports. Removal checks the folder shown at confirmation again under the mutex.
 
 ## Settings
 
@@ -211,8 +296,9 @@ afterglow belongs to a view and moves with its textures when displays change gro
 belongs to the app, to Wallpaper Engine or to both. The settings file, the settings window and Wallpaper Engine's
 `project.json` all come from that table.
 
-`displays.rs` keeps what differs on single displays. `PER_DISPLAY` includes the picture controls and every music
-setting. In the file, each such display has a section `[Display <id>]` with its changes only. The id comes from the
+`displays.rs` keeps what differs on single displays. `PER_DISPLAY` includes the picture controls, every music setting
+and the Windows alignment values. Calibration only appears in display sections. In the file, each such display has
+a section `[Display <id>]` with its changes only. The id comes from the
 connected monitor, so it stays the same after a restart.
 
 ## Files on the user's PC
@@ -225,5 +311,6 @@ connected monitor, so it stays the same after a restart.
 | `%LOCALAPPDATA%\Crosswave\presets.ini` | The presets that the user has saved |
 | `%LOCALAPPDATA%\Crosswave\shaders.bin` | Compiled shaders. Can be deleted. |
 | `%LOCALAPPDATA%\Crosswave\crosswave.log` | What happened since the last start |
+| `wallpaper_engine\projects\myprojects\crosswave-export\` | The wallpaper for Wallpaper Engine, in the Steam library, if it was exported |
 
 Nothing is sent over the network, and there is no update check.

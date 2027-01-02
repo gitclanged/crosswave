@@ -26,6 +26,7 @@ These variables switch on more tests. Without them, the tests print a message an
 | `CROSSWAVE_LINES_QRC` | An extracted `lines.qrc` |
 | `CROSSWAVE_LINES_DIR` | The unpacked content of `lines.qrc`. Tests the shader translator. |
 | `CROSSWAVE_PACK` | A pack. Tests the scene, and the app uses it instead of the installed one. |
+| `CROSSWAVE_PAGE` | The file that `cargo xtask page` makes, set while building. Tests the export to Wallpaper Engine with the real page, and lets the app do it. |
 | `CROSSWAVE_WEBGL_BROWSER` | A Chromium-based browser. Compiles the GLSL shaders in it. |
 
 ## Changes
@@ -44,7 +45,8 @@ These variables switch on more tests. Without them, the tests print a message an
 
 ## Releases
 
-Update the version in `Cargo.toml` and the [changelog](CHANGELOG.md), then push a tag such as `v1.2.3`. The release
+Update the version in `Cargo.toml`, `Cargo.lock` and `apps/android/app/build.gradle.kts`, and the
+[changelog](CHANGELOG.md), then push a tag such as `v1.2.3`. The release
 workflow builds the files, signs a statement of their origin and creates a draft release with that part of the changelog.
 Only publish files from there, so that everybody can check where they come from.
 

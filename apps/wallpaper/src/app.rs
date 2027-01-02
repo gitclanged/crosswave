@@ -3,6 +3,7 @@
 use crate::{
     Result,
     activity::{self, Activity, Notifications},
+    align,
     args::{Command, Size},
     assets,
     config::Config,
@@ -23,7 +24,7 @@ use crate::{
     win::{self, Event, Timer, Window},
 };
 use crosswave_assets::Assets;
-use crosswave_core::{displays, settings::Settings};
+use crosswave_core::{desk::Desk, displays, settings::Settings};
 use std::{
     sync::{
         Arc,
@@ -42,6 +43,10 @@ const REST: Duration = Duration::from_secs(60);
 const STALLED: Duration = Duration::from_millis(100);
 
 struct Output {
+    overlay: Option<(Box<crosswave_ui::Overlay>, u64)>,
+    region: [f32; 4],
+    /// How much larger the wave is here than on a display of its own.
+    enlarged: f32,
     surface: Surface,
     child: Option<Window>,
     active: bool,
@@ -105,6 +110,8 @@ struct Graphics {
     gpu: Gpu,
     desktop: Option<Desktop>,
     displays: Vec<Display>,
+    alignment: Option<align::Session>,
+    desk: Option<Desk>,
     dirty: bool,
     music: Option<Box<Music>>,
     player: Option<Box<Reader>>,
@@ -123,6 +130,8 @@ impl Graphics {
             gpu,
             desktop: None,
             displays: Vec::new(),
+            alignment: None,
+            desk: None,
             dirty: true,
             music: None,
             player: None,
@@ -137,17 +146,25 @@ impl Graphics {
         restart: bool,
     ) -> Result<Option<(Vec<settings_ui::Screen>, bool)>> {
         self.gpu.check()?;
-        let (desktop, displays) = if let Some(window) = preview {
+        let displays = if let Some(window) = preview {
             let rect = window.client()?;
             if rect.right == 0 || rect.bottom == 0 {
                 return Ok(None);
             }
-            (None, vec![Display::preview(rect)])
+            vec![Display::preview(rect)]
         } else {
-            (Some(Desktop::find(self.desktop.filter(|_| !restart))?), monitors.query()?)
+            monitors.query()?
         };
         let connected = displays.iter().map(Into::into).collect();
         let displays: Vec<_> = displays.into_iter().filter(|d| displays::shown(&config.displays, &d.key)).collect();
+        if self.displays != displays || !config.settings.seamless {
+            self.alignment = None;
+        }
+        let desktop = if preview.is_some() || self.alignment.is_some() {
+            None
+        } else {
+            Some(Desktop::find(self.desktop.filter(|_| !restart))?)
+        };
         let live = self.outputs.iter().all(|o| o.child.as_ref().is_none_or(Window::alive));
         if !rebuild(restart, live, self.desktop, desktop) && self.displays == displays {
             if let Some(shell) = desktop {
@@ -163,8 +180,12 @@ impl Graphics {
         self.gpu.flush();
         self.desktop = desktop;
         self.displays = displays;
-        for d in &self.displays {
-            let child = desktop.map(|shell| shell.create(d)).transpose()?;
+        for (i, d) in self.displays.iter().enumerate() {
+            let child = if self.alignment.is_some() {
+                Some(align::window(d, i == 0)?)
+            } else {
+                desktop.map(|shell| shell.create(d)).transpose()?
+            };
             let window = child.as_ref().or(preview).ok_or("missing output window")?;
             let (width, height) = d.size();
             crate::log!("display {} {width}x{height} {} Hz, {:?} on {desktop:?}", d.id, d.hz, window.0);
@@ -173,6 +194,13 @@ impl Graphics {
                 .surface(window.0, width, height)
                 .map_err(|e| format!("create swap chain for display {}: {e}", d.id))?;
             self.outputs.push(Output {
+                overlay: self
+                    .alignment
+                    .as_ref()
+                    .map(|a| surface.overlay(a.scale(i)).map(|o| (Box::new(o), 0)))
+                    .transpose()?,
+                region: [0., 0., 1., 1.],
+                enlarged: 1.,
                 surface,
                 child,
                 active: false,
@@ -196,9 +224,25 @@ impl Graphics {
     fn settings_changed(&mut self, config: &Config) -> Result<()> {
         let now = Instant::now();
         let fastest = self.displays.iter().map(|d| d.hz).max().unwrap_or_default();
-        let screens = self.displays.iter().zip(&mut self.outputs).map(|(display, output)| {
-            let settings = displays::settings_for(&config.displays, &display.key, &config.settings);
-            let cap = settings.frame_rate_cap().map(|cap| cap as f32);
+        let panels = if config.settings.seamless {
+            self.alignment
+                .as_ref()
+                .map_or_else(|| align::panels(&self.displays, &config.displays), align::Session::panels)
+        } else {
+            Vec::new()
+        };
+        self.desk = Desk::new(&panels, config.settings.render_scale);
+        let screens = self.displays.iter().zip(&mut self.outputs).enumerate().map(|(i, (display, output))| {
+            let mut settings = displays::settings_for(&config.displays, &display.key, &config.settings);
+            let size = if let Some(desk) = self.desk {
+                (output.region, output.enlarged) = (desk.region(panels[i]), desk.enlarged(panels[i]));
+                settings.desk_delay = panels[i].delay;
+                desk.picture
+            } else {
+                (output.region, output.enlarged) = ([0., 0., 1., 1.], 1.);
+                display.size()
+            };
+            let cap = if self.alignment.is_some() { None } else { settings.frame_rate_cap().map(|cap| cap as f32) };
             let rate = pacing::rate(cap, display.hz);
             if cap != output.cap {
                 (output.cap, output.rate) = (cap, rate);
@@ -215,7 +259,7 @@ impl Graphics {
                     .inspect_err(|e| crate::log!("display {}: cannot follow its refresh: {e}", display.id))
                     .ok();
             }
-            (display.key.as_str(), display.size(), settings)
+            (display.key.as_str(), size, settings)
         });
         let layout = Layout::new(&config.settings, screens);
         for (output, display) in self.outputs.iter_mut().zip(&self.displays) {
@@ -273,6 +317,7 @@ impl Graphics {
             let rate = self.outputs[i].rate;
             self.outputs[i].clock.next(now, rate, pacing::beat(rate, self.displays[i].hz))
         });
+        let pace = leader.map_or(0, |i| self.outputs[i].rate);
         let mut first = true;
         for (i, (output, display)) in self.outputs.iter_mut().zip(&self.displays).enumerate() {
             if !output.active || output.due > now || !output.ready()? {
@@ -284,7 +329,7 @@ impl Graphics {
             let hz = if std::mem::take(&mut output.early) { 0 } else { pacing::beat(output.rate, display.hz) };
             output.clock.tick(now, hz);
             let dt = clock.follow(&output.clock, limit.filter(|_| leader != Some(i)));
-            if first || dt > 0.0 {
+            if dt > 0.0 || first && self.shows.needs_frame() {
                 if let Some(reader) = &mut self.player {
                     self.shows.set_playing(reader.playing());
                     if reader.changed()
@@ -305,7 +350,13 @@ impl Graphics {
             }
             let view = self.shows.layout.picture(output.view);
             let show = &mut self.shows.live[self.shows.layout.show(output.view)];
-            self.renderer.render(&output.surface.target, &view, show)?;
+            self.renderer.region(&output.surface.target, &view, show, display.size(), output.region, pace)?;
+            if let (Some(align), Some((overlay, revision)), Some(desk)) =
+                (&self.alignment, &mut output.overlay, self.desk)
+            {
+                let history = show.timeline.as_deref().map(|history| (history, pace));
+                align.draw(i, overlay, revision, desk, clock.seconds, history)?;
+            }
             mark(Part::Picture);
             output.surface.present()?;
             stats::shown(display.id, output.rate, || output.surface.seen());
@@ -315,8 +366,8 @@ impl Graphics {
             output.shown = true;
             output.drawn = Some(now);
             let settings = view.settings;
-            let calm = settings.calm_frame_rate && show.scene.is_calm();
-            let calm = calm.then(|| pacing::calm(display.hz, settings.pace())).flatten();
+            let calm = self.alignment.is_none() && settings.calm_frame_rate && show.scene.is_calm();
+            let calm = calm.then(|| pacing::calm(display.hz, settings.pace() * output.enlarged)).flatten();
             let cap = [output.cap, calm].into_iter().flatten().reduce(f32::min);
             let rate = pacing::rate(cap, display.hz);
             // The first interval of another length begins with this image.
@@ -409,6 +460,7 @@ impl Host {
         match settings_ui::Editor::open(self.controller, settings, displays, path, page.unwrap_or_default()) {
             Ok(editor) => {
                 editor.screens(self.screens.clone());
+                editor.can_align(!self.away && self.preview.is_none());
                 self.editor = Some(editor);
             }
             Err(e) => crate::log!("settings: {e}"),
@@ -442,11 +494,17 @@ impl Host {
             return;
         }
         self.away = away;
+        if let Some(editor) = &self.editor {
+            editor.can_align(!away && self.preview.is_none());
+        }
         crate::log!("{}", if away { "suspended, a game is open" } else { "back, the game has been closed" });
         if away {
             self.graphics = None;
             self.animation.stop();
             win::shrink();
+        } else {
+            // A replacement display may use the same connector and desktop rectangle.
+            self.monitors.refresh();
         }
         // Games open and close windows as well, which is not worth waking up for.
         notifications.watch(!away);
@@ -482,6 +540,8 @@ impl Host {
         // A display may have been switched on or off.
         self.layout = true;
         if let Some(g) = &mut self.graphics {
+            // An external edit, including a changed set of active displays, supersedes a draft.
+            g.alignment = None;
             // Wait for the new display list, so a hidden display never claims a show during the change.
             g.dirty = true;
         }
@@ -503,6 +563,16 @@ impl Host {
         }
         for action in update.actions {
             match action {
+                Action::Align => {
+                    if let Some(g) = &mut self.graphics
+                        && self.preview.is_none()
+                        && !g.displays.is_empty()
+                        && self.config.settings.seamless
+                    {
+                        g.alignment = Some(align::Session::new(&g.displays, &self.config.displays, &self.screens));
+                        self.layout = true;
+                    }
+                }
                 Action::ChooseFirmware => self.choose_firmware(),
                 Action::OpenFile => {
                     if let Err(e) = settings_ui::open_path(&self.config.path) {
@@ -513,12 +583,55 @@ impl Host {
         }
     }
 
+    fn alignment_input(&mut self, input: align::Input) {
+        // Whoever has just switched to another program wants to stay there.
+        let left = matches!(input, align::Input::Left);
+        let Some(g) = &mut self.graphics else { return };
+        let Some(session) = &mut g.alignment else { return };
+        match session.input(input) {
+            align::Response::Continue => return,
+            align::Response::Changed => {
+                g.dirty = true;
+                return;
+            }
+            align::Response::Cancel => {}
+            align::Response::Done => {
+                let mut saved = self.config.displays.clone();
+                session.save(&g.displays, &mut saved);
+                self.config.edit(self.config.settings.clone(), saved, Instant::now());
+                if let Some(editor) = &self.editor {
+                    editor.replace(&self.config.settings, &self.config.displays);
+                }
+            }
+        }
+        g.alignment = None;
+        self.layout = true;
+        self.flush();
+        if let Some(editor) = self.editor.as_ref().filter(|_| !left) {
+            editor.activate(None);
+        }
+    }
+
+    fn check_session(&mut self) {
+        if self.activity.session_inactive()
+            && let Some(g) = &mut self.graphics
+            && g.alignment.is_some()
+        {
+            g.alignment = None;
+            self.layout = true;
+        }
+    }
+
     fn events(&mut self, tray: &mut Tray) -> bool {
         for event in win::pump() {
             if self.away && !matches!(event, Event::Coverage | Event::Menu { .. }) {
                 self.checked = None;
             }
             match event {
+                Event::Align(input) => {
+                    self.alignment_input(input);
+                    continue;
+                }
                 Event::Editor => self.editor_update(),
                 Event::Command(cmd) => {
                     if !self.command(cmd) {
@@ -535,7 +648,16 @@ impl Host {
                     self.restart = true;
                     self.layout = true;
                 }
-                Event::Layout => self.layout = true,
+                Event::Layout => {
+                    self.layout = true;
+                    // Only a picture across displays needs their sizes, and asking for them takes long.
+                    if self.config.settings.seamless {
+                        self.monitors.refresh();
+                        if let Some(g) = &mut self.graphics {
+                            g.dirty = true;
+                        }
+                    }
+                }
                 Event::Coverage => self.coverage = true,
                 Event::Power => self.activity.power(),
                 Event::Display(off) => self.activity.screen_off = off,
@@ -553,6 +675,8 @@ impl Host {
                     self.layout = true;
                 }
             }
+            // Done may already be next in the queue, before the layout is rebuilt.
+            self.check_session();
             if self.activity.paused(&self.config.settings) {
                 self.animation.stop();
             }
@@ -588,11 +712,17 @@ impl Host {
         }
         if g.dirty {
             g.settings_changed(&self.config)?;
+            self.coverage = true;
         }
         mark(Part::Displays);
         if self.coverage {
-            let paused = self.activity.paused(settings) || self.preview.as_ref().is_some_and(Window::minimized);
-            g.activity(paused, self.preview.is_none() && settings.pause_when_covered);
+            let aligning = g.alignment.is_some();
+            let paused = if aligning {
+                self.activity.resting()
+            } else {
+                self.activity.paused(settings) || self.preview.as_ref().is_some_and(Window::minimized)
+            };
+            g.activity(paused, !aligning && self.preview.is_none() && settings.pause_when_covered);
             self.coverage = false;
             mark(Part::Windows);
         }
@@ -639,6 +769,7 @@ impl Host {
                     self.reload(false);
                     mark(Part::Files);
                     notifications.poll_session(&mut self.activity);
+                    self.check_session();
                     self.activity.power();
                     mark(Part::Power);
                     self.layout = true;

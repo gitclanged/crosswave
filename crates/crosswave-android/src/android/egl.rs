@@ -4,7 +4,7 @@ use super::{Env, Object, Result};
 use std::{
     ffi::c_void,
     ptr::{null, null_mut},
-    sync::OnceLock,
+    sync::atomic::{AtomicUsize, Ordering::Relaxed},
 };
 
 type Handle = *mut c_void;
@@ -35,14 +35,23 @@ const ES_VERSION: i32 = 0x3098;
 const RECORDABLE_ANDROID: i32 = 0x3142;
 
 fn display() -> Result<Handle> {
-    static DISPLAY: OnceLock<usize> = OnceLock::new();
-    // SAFETY: The default display is process-wide, initialized before sharing,
-    // and lives until process teardown. eglTerminate would affect other users.
-    let address = *DISPLAY.get_or_init(|| unsafe {
-        let d = eglGetDisplay(null_mut());
-        if d.is_null() || eglInitialize(d, null_mut(), null_mut()) == 0 { 0 } else { d as usize }
-    });
-    if address == 0 { Err("EGL initialization failed") } else { Ok(address as Handle) }
+    static DISPLAY: AtomicUsize = AtomicUsize::new(0);
+    let known = DISPLAY.load(Relaxed);
+    if known != 0 {
+        return Ok(known as Handle);
+    }
+    // SAFETY: The default display is process-wide and lives until process teardown.
+    // To initialize it once more changes nothing. eglTerminate would affect other users.
+    let display = unsafe {
+        let display = eglGetDisplay(null_mut());
+        if display.is_null() || eglInitialize(display, null_mut(), null_mut()) == 0 {
+            // Not worth remembering. A driver that has just been restarted works again a moment later.
+            return Err("EGL initialization failed");
+        }
+        display
+    };
+    DISPLAY.store(display as usize, Relaxed);
+    Ok(display)
 }
 
 pub(super) struct Context {
@@ -51,7 +60,6 @@ pub(super) struct Context {
     context: Handle,
     window: Handle,
     surface: Handle,
-    recordable: bool,
 }
 
 impl Context {
@@ -71,7 +79,7 @@ impl Context {
             if context.is_null() {
                 return Err("EGL context creation failed");
             }
-            Ok(Self { display, config, context, window: null_mut(), surface: null_mut(), recordable })
+            Ok(Self { display, config, context, window: null_mut(), surface: null_mut() })
         }
     }
 
@@ -89,7 +97,8 @@ impl Context {
                 self.detach();
                 return Err("EGL surface creation failed");
             }
-            eglSwapInterval(self.display, i32::from(!self.recordable));
+            // For a video too. With 0, Android replaces an image that the encoder has not fetched yet with the next one.
+            eglSwapInterval(self.display, 1);
         }
         Ok(())
     }

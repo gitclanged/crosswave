@@ -118,13 +118,14 @@ pub(crate) fn color_matrix(settings: &Settings) -> [Vec4; 3] {
     })
 }
 
-/// The user's own colours for the top and the bottom. They fade with the sky when the clock jumps.
-pub(crate) fn own_colors(settings: &Settings, sky: &Fading) -> [Vec3; 2] {
+/// The user's own colours for the top and the bottom. They fade with the sky when the clock jumps. A fixed time of day has no
+/// night of its own: the night's colours would never leave, or dawn and dusk would show a mixture that nobody has chosen.
+pub(crate) fn own_colors(settings: &Settings, sky: impl Iterator<Item = (Moment, f32)>) -> [Vec3; 2] {
     let day = [settings.color_top.0, settings.color_bottom.0];
-    if !settings.color_night {
+    if !settings.color_night || settings.fixed_hour().is_some() {
         return day;
     }
-    let night: f32 = sky.parts().map(|(moment, weight)| weight * night_at(moment.hour)).sum();
+    let night: f32 = sky.map(|(moment, weight)| weight * night_at(moment.hour)).sum();
     let dark = [settings.color_night_top.0, settings.color_night_bottom.0];
     std::array::from_fn(|i| std::array::from_fn(|k| day[i][k] + night * (dark[i][k] - day[i][k])))
 }
@@ -175,10 +176,10 @@ mod tests {
         sky.advance(0.0, at(0.0), &look, false);
         let day = [settings.color_top.0, settings.color_bottom.0];
         let night = [settings.color_night_top.0, settings.color_night_bottom.0];
-        assert_eq!(own_colors(&settings, &sky), day);
+        assert_eq!(own_colors(&settings, sky.parts()), day);
         settings.color_night = true;
         assert!(
-            own_colors(&settings, &sky)
+            own_colors(&settings, sky.parts())
                 .as_flattened()
                 .iter()
                 .zip(night.as_flattened())
@@ -187,10 +188,16 @@ mod tests {
         // Another time of day fades in.
         sky.advance(0.1, at(12.0), &look, false);
         sky.advance(1.0, at(12.0), &look, false);
-        let between = own_colors(&settings, &sky)[1][2];
+        let between = own_colors(&settings, sky.parts())[1][2];
         assert!((between - 0.5 * (day[1][2] + night[1][2])).abs() < 1e-5);
         sky.advance(1.1, at(12.0), &look, false);
-        assert_eq!(own_colors(&settings, &sky), day);
+        assert_eq!(own_colors(&settings, sky.parts()), day);
+        // A fixed time of day shows the colours as they were picked, whichever it is.
+        for (time_of_day, hour) in [(1, 6.0), (3, 18.0), (4, 0.0)] {
+            settings.time_of_day = time_of_day;
+            assert_eq!(settings.fixed_hour(), Some(hour));
+            assert_eq!(own_colors(&settings, [(at(hour), 1.0)].into_iter()), day);
+        }
     }
 
     #[test]

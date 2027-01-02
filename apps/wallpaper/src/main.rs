@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
 mod activity;
+mod align;
 mod app;
 mod args;
 mod assets;

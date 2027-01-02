@@ -33,7 +33,7 @@ impl Problems {
     }
 
     fn cancelled() -> Self {
-        Self { cancelled: true, ..Self::new("Cancelled.", "") }
+        Self { cancelled: true, ..Self::new("Canceled.", "") }
     }
 }
 

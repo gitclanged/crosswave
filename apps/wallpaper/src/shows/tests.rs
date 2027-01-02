@@ -94,6 +94,30 @@ fn start() -> Option<Shows> {
 const DT: f32 = 1. / 60.;
 
 #[test]
+fn the_desk_shares_every_pass_until_delays_diverge_and_releases_history_at_zero() {
+    let Some(mut shows) = start() else { return };
+    let shared = Settings { seamless: true, ..music() };
+    let plan = |delay| {
+        Layout::new(
+            &shared,
+            [("L", 0.), ("M", delay), ("R", 0.)]
+                .into_iter()
+                .map(|(id, desk_delay)| (id, (2611, 881), Settings { desk_delay, ..shared.clone() })),
+        )
+    };
+    shows.configure(plan(0.)).unwrap();
+    assert_eq!(shows.layout.views.len(), 1);
+    assert!(shows.live[0].timeline.is_none());
+    shows.configure(plan(13.)).unwrap();
+    assert_eq!(shows.live.len(), 1);
+    assert_eq!(shows.layout.views.len(), 2);
+    assert_eq!(shows.layout.view("L"), shows.layout.view("R"));
+    assert!(shows.live[0].timeline.is_some());
+    shows.configure(plan(0.)).unwrap();
+    assert!(shows.live[0].timeline.is_none());
+}
+
+#[test]
 fn only_the_visible_album_display_needs_the_reader() {
     let Some(mut shows) = start() else { return };
     let normal = music();
@@ -104,6 +128,11 @@ fn only_the_visible_album_display_needs_the_reader() {
         assert!(shows.activity([(0, true, true), (1, draw, visible), (2, true, true)].into_iter()));
         assert_eq!(shows.needs_player(), (true, visible));
     }
+    // Nobody has to ask the player for a display that keeps the user's own colours.
+    let own = Settings { music_color_source: 2, ..music() };
+    shows.configure(layout(&[("A", &own)])).unwrap();
+    assert!(shows.activity([(0, true, true)].into_iter()));
+    assert_eq!(shows.needs_player(), (false, false));
 }
 
 fn now() -> LocalTime {
@@ -113,6 +142,65 @@ fn now() -> LocalTime {
 fn frame(shows: &mut Shows, view: usize) -> Frame {
     let show = shows.layout.show(view);
     shows.live[show].scene.frame(&shows.layout.picture(view))
+}
+
+#[test]
+fn a_second_round_at_the_same_moment_reuses_the_wave() {
+    use crate::pacing::Animation;
+    use std::time::{Duration, Instant};
+
+    let Some(mut shows) = start() else { return };
+    let settings = Settings { seamless: true, ..music() };
+    shows.configure(layout(&[("A", &settings), ("B", &settings)])).unwrap();
+    // Supply the same hit to both scenes without opening an analyser.
+    shows.activity([(0, true, false), (0, true, false)].into_iter());
+    let mut reference = shows.live[0].scene.clone();
+    let (mut clock, mut fast, mut slow) = (Animation::default(), Animation::default(), Animation::default());
+    let start = Instant::now();
+    slow.tick(start, 60);
+    for ms in [0, 18] {
+        fast.tick(start + Duration::from_millis(ms), 500);
+        let dt = clock.follow(&fast, None);
+        if dt > 0. {
+            let hit = crosswave_core::music::Levels { hit: 1., beat: 1., bass: 1., level: 1., ..Default::default() };
+            reference.set_music(hit);
+            shows.live[0].scene.set_music(hit);
+        }
+        reference.advance(dt, now());
+        shows.advance(dt, now());
+        assert!(frame(&mut shows, 0) == reference.frame(&shows.layout.picture(0)));
+    }
+    // The 60 Hz display wakes later, but its picture is already due.
+    let later = start + Duration::from_millis(19);
+    slow.tick(later, 60);
+    let dt = clock.follow(&slow, fast.next(later, 500, 500));
+    assert_eq!(dt, 0.);
+    assert!(!shows.needs_frame());
+    shows.advance(dt, now());
+    let repeat = frame(&mut shows, 0);
+    assert!(repeat.uploads.is_empty());
+    assert!(repeat.passes.iter().all(|p| p.output == crosswave_scene::pass::Output::Screen));
+    assert!(repeat == reference.frame(&shows.layout.picture(0)));
+}
+
+#[test]
+fn editing_a_still_picture_advances_it_once() {
+    let Some(mut shows) = start() else { return };
+    let mut reference = shows.live[0].scene.clone();
+    for boot_intro in [false, true] {
+        let settings = Settings { boot_intro, ..Settings::default() };
+        let plan = Layout::new(&settings, [("A", (1280, 720), settings.clone())].into_iter());
+        shows.configure(plan).unwrap();
+        shows.activity([(0, true, true)].into_iter());
+        assert!(shows.needs_frame());
+        reference.set_settings(&settings);
+        reference.advance(0., now());
+        for _ in 0..2 {
+            shows.advance(0., now());
+            assert!(!shows.needs_frame());
+            assert!(frame(&mut shows, 0) == reference.frame(&shows.layout.picture(0)));
+        }
+    }
 }
 
 #[test]

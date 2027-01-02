@@ -1,27 +1,23 @@
 package app.crosswave
 
 import android.app.Application
+import android.app.WallpaperManager
 import android.net.Uri
+import android.os.Build
 import android.os.CancellationSignal
 import android.os.StatFs
-import android.system.Os
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.io.File
-import java.io.FileOutputStream
 
 // A cancelled provider may still be returning a descriptor after the activity
 // closes. Do not let a newly opened settings window reset its cancellation.
 private val imports = Mutex()
-
-internal const val MUSIC = "music_enabled"
 
 internal class Setup(private val app: Application) : AndroidViewModel(app) {
     var controls by mutableStateOf<Controls?>(null)
@@ -38,86 +34,124 @@ internal class Setup(private val app: Application) : AndroidViewModel(app) {
     /** The text of the file with the user's own presets. Null if it cannot be read. Then it has to stay as it is. */
     var library by mutableStateOf<String?>(null)
         private set
+    /** Whether the file with the settings is there, but cannot be read. */
+    var unreadable by mutableStateOf(false)
+        private set
+
+    /** Whether Android shows album covers to Crosswave. */
+    var covers by mutableStateOf(false)
+        private set
+    /** Whether Crosswave is the phone's wallpaper now. */
+    var worn by mutableStateOf(true)
+        private set
+    val access = app.coverAccess
     private var signal: CancellationSignal? = null
-    private val saves = Channel<String>(Channel.CONFLATED)
-    private val keeps = Channel<String>(Channel.CONFLATED)
+    private val raised = Raised()
+    private val keeper = Keeper.of(app)
 
     init {
         viewModelScope.launch {
-            if (!Native.available) {
-                problem = "This build is missing the Android renderer. Install the complete Crosswave APK."
-                return@launch
+            for (name in keeper.failures) {
+                problem = "Couldn’t save your ${if (name == CONFIG) "settings" else "presets"}. Check free space."
             }
-            val dir = withContext(Dispatchers.IO) { app.store }
-            val (installed, loaded) = withContext(Dispatchers.IO) {
-                dir.resolve(PACK).isFile to Controls.parse(Native.describe(runCatching { dir.readSettings() }.getOrDefault("")))
+        }
+        load()
+    }
+
+    fun load() {
+        problem = null
+        unreadable = false
+        if (!Native.available) {
+            problem = "This build is missing the Android renderer. Install the complete Crosswave APK."
+            return
+        }
+        viewModelScope.launch {
+            val (installed, text) = withContext(Dispatchers.IO) {
+                app.store.resolve(PACK).isFile to keeper.read(CONFIG)
             }
-            library = withContext(Dispatchers.IO) { runCatching { readPresets(dir.resolve(PRESETS)) }.getOrNull() }
+            library = readPresets()
             ready = installed
-            controls = loaded
-        }
-        keep(saves, CONFIG, "Couldn’t save settings. Check free space.", Native::canonical)
-        keep(keeps, PRESETS, "Couldn’t save your presets. Check free space.") { it }
-    }
-
-    private fun readPresets(file: File): String? {
-        if (file.length() > LONGEST_TEXT) return null
-        val text = if (file.exists()) file.readText() else ""
-        return Native.presets(text, "", Presets.LOOK, "", "")?.let(Presets::parse)?.file
-    }
-
-    /** Writes the most recent text even if the user immediately leaves settings. */
-    private fun keep(texts: Channel<String>, name: String, failure: String, prepare: (String) -> String) {
-        CoroutineScope(Dispatchers.IO).launch {
-            for (text in texts) {
-                try {
-                    val dir = app.store
-                    val temp = dir.resolve("$name.tmp")
-                    FileOutputStream(temp).use {
-                        it.write(prepare(text).toByteArray())
-                        it.fd.sync()
-                    }
-                    Os.rename(temp.path, dir.resolve(name).path)
-                } catch (_: Exception) {
-                    withContext(Dispatchers.Main) { problem = failure }
-                }
-                delay(100)
+            val known = text?.let(Native::describe)
+            if (known != null) controls = Controls.parse(known)
+            else {
+                // The defaults in its place would look like the user's choice, and the next change would make them that.
+                unreadable = true
+                problem = "Crosswave can’t read your settings."
             }
         }
     }
 
-    fun apply(next: Controls) {
-        if (controls?.text == next.text) return
+    private suspend fun readPresets() = withContext(Dispatchers.IO) {
+        keeper.read(PRESETS)?.let { Native.presets(it, "", Presets.LOOK, "", "") }?.let(Presets::parse)?.file
+    }
+
+    /** Only if the user says so. */
+    fun startAfresh() {
+        val initial = Controls.parse(Native.describe("") ?: return)
+        problem = null
+        unreadable = false
+        controls = initial
+        // Otherwise the same question would come again the next time.
+        keeper.write(CONFIG, initial.text)
+    }
+
+    /** People may come back from Android's settings or from its wallpaper picker. */
+    fun resume() {
+        covers = app.mayReadCovers()
+        Ears.look()
+        viewModelScope.launch {
+            // Perhaps the file could not be read only for a moment. Before there are settings, this is still on its way.
+            if (library == null && controls != null) library = readPresets()
+            worn = withContext(Dispatchers.IO) {
+                // A phone that does not say is no reason to alarm anybody.
+                runCatching {
+                    val manager = WallpaperManager.getInstance(app)
+                    val lock = if (Build.VERSION.SDK_INT >= 34) manager.getWallpaperInfo(WallpaperManager.FLAG_LOCK) else null
+                    listOf(manager.wallpaperInfo, lock).any { it?.packageName == app.packageName }
+                }.getOrDefault(true)
+            }
+        }
+    }
+
+    fun edit(key: String, value: String) = change { it.edit(key, value) }
+
+    /** [how] gets the settings of this moment. Those that a button was drawn with may be older. */
+    fun change(how: (Controls) -> Controls) {
+        val now = controls ?: return
+        val next = how(now)
+        if (next.text == now.text) return
+        problem = null
         controls = next
-        saves.trySend(next.text)
+        keeper.write(CONFIG, next.text)
     }
 
     /** Turns on what needs the permission that has just been given. */
     fun react() {
-        controls?.let { apply(it.edit(MUSIC, "true")) }
+        edit(MUSIC, "true")
         Ears.look()
     }
 
-    /** What is there, for the present settings. */
-    fun presets() = ask(Presets.LOOK, "", "")
+    /** What is there, for the present settings. Takes too long for the thread that follows the finger. */
+    suspend fun presets(): Presets? {
+        val (file, text) = (library ?: return null) to (controls?.text ?: return null)
+        return withContext(Dispatchers.Default) { Native.presets(file, text, Presets.LOOK, "", "")?.let(Presets::parse) }
+    }
 
     fun preset(action: Int, name: String = "", new: String = "") {
-        val next = ask(action, name, new) ?: return
+        val before = controls ?: return
+        val next = Native.presets(library ?: return, before.text, action, name, new)?.let(Presets::parse) ?: return
         if (next.file != library) {
-            if (next.file.length > Presets.ROOM) {
+            if (next.file.toByteArray().size > LONGEST_TEXT) {
                 problem = "There’s no room for another preset. Delete one first."
                 return
             }
+            problem = null
             library = next.file
-            keeps.trySend(next.file)
+            keeper.write(PRESETS, next.file)
         }
-        apply(Controls.parse(Native.describe(next.settings)))
-    }
-
-    private fun ask(action: Int, name: String, new: String): Presets? {
-        val file = library ?: return null
-        val text = controls?.text ?: return null
-        return Native.presets(file, text, action, name, new)?.let(Presets::parse)
+        val after = Controls.parse(Native.describe(next.settings) ?: return)
+        if (action == Presets.ADOPT) raised.adopted(before, after)
+        change { if (action == Presets.LEAVE) raised.left(after) else after }
     }
 
     fun choose(uri: Uri) {
@@ -198,9 +232,5 @@ internal class Setup(private val app: Application) : AndroidViewModel(app) {
         pending.cancel()
     }
 
-    override fun onCleared() {
-        cancel()
-        saves.close()
-        keeps.close()
-    }
+    override fun onCleared() = cancel()
 }

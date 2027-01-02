@@ -103,7 +103,7 @@ impl Gpu {
             // SDR sRGB/Rec.709, including on advanced-colour desktops. This
             // is also the default for an 8-bit UNORM swap chain.
             if let Err(e) = chain.SetColorSpace1(DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709) {
-                crate::log!("using default SDR colour space: {e}");
+                crate::log!("using default SDR color space: {e}");
             }
             let target = self.view(&chain.GetBuffer(0)?)?;
             Ok(Surface { target, wait, chain })
@@ -133,6 +133,12 @@ pub struct Surface {
 }
 
 impl Surface {
+    pub fn overlay(&self, scale: f32) -> Result<crosswave_ui::Overlay> {
+        // SAFETY: Buffer zero is the current drawable surface of our never-resized flip chain.
+        let surface: IDXGISurface = unsafe { self.chain.GetBuffer(0)? };
+        crosswave_ui::Overlay::new(&surface, scale)
+    }
+
     pub fn present(&self) -> Result<()> {
         // SAFETY: On the owning UI thread, following a latency-object wait.
         unsafe { self.chain.Present(1, DXGI_PRESENT(0)).ok() }

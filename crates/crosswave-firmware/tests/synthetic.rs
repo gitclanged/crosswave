@@ -81,7 +81,7 @@ fn reports_progress_and_cancels_anywhere() {
             if calls > stop { ControlFlow::Break(()) } else { GO }
         });
         assert_eq!(result.unwrap_err().problem(), Problem::Cancelled);
-        assert_eq!(calls, stop + 1, "called again after cancelling");
+        assert_eq!(calls, stop + 1, "called again after canceling");
     }
 }
 

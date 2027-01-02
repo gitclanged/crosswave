@@ -590,15 +590,23 @@ impl Canvas {
 }
 
 /// Draws without a window and returns the pixels, from the top left one on.
-#[cfg(test)]
-pub fn pixels(canvas: &mut Canvas, size: (i32, i32), all: &RECT, draw: impl FnOnce(&Canvas, Rect)) -> Result<Vec<u32>> {
+pub(crate) fn pixels(
+    canvas: &mut Canvas,
+    size: (i32, i32),
+    all: &RECT,
+    draw: impl FnOnce(&Canvas, Rect),
+) -> Result<Vec<u32>> {
     let copy = Bitmap::new(size.0, size.1)?;
     canvas.paint(copy.dc, size, all, 0, draw)?;
     // SAFETY: The section holds 32-bit rows without gaps. GdiFlush finishes the copy before it is read.
     unsafe {
         let _ = GdiFlush();
         let mut section = BITMAP::default();
-        GetObjectW(copy.bitmap.into(), size_of::<BITMAP>() as i32, Some((&raw mut section).cast()));
+        if GetObjectW(copy.bitmap.into(), size_of::<BITMAP>() as i32, Some((&raw mut section).cast())) == 0
+            || section.bmBits.is_null()
+        {
+            return Err(Error::from_thread());
+        }
         Ok(std::slice::from_raw_parts(section.bmBits.cast::<u32>(), (size.0 * size.1) as usize).to_vec())
     }
 }

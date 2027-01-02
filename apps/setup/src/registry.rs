@@ -6,6 +6,9 @@ use windows::{
     core::HSTRING,
 };
 
+/// Where Windows keeps its list of programs and what starts with it.
+pub const PREFIX: &str = r"Software\Microsoft\Windows\CurrentVersion";
+
 #[derive(PartialEq, Debug)]
 pub struct Value(REG_VALUE_TYPE, Vec<u8>);
 impl Value {

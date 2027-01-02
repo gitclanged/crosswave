@@ -1,7 +1,4 @@
-use crate::{
-    Failure, Result,
-    install::{Report, same_path},
-};
+use crate::{Failure, Report, Result, install::same_path};
 use std::{
     ffi::OsString,
     fs, io,

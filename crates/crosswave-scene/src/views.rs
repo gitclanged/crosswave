@@ -1,6 +1,6 @@
 //! Keeping the picture continuous when displays change groups or resume after a pause.
 
-use crate::{Drawn, Scene};
+use crate::{Drawn, Scene, background::Fading};
 
 /// Keep this with a view's drawn textures when the view changes scene or number.
 #[derive(Clone, Copy, Default)]
@@ -38,6 +38,32 @@ impl Scene {
             && self.sparks.is_none()
             && !self.colours.active()
             && self.intro.is_none()
+    }
+
+    /// Call this before the first image after the picture was hidden for so many seconds, and after any
+    /// [`set_settings`](Self::set_settings).
+    ///
+    /// The clock has moved on, so the sky is that of the present moment at once instead of fading there. What music has left in the
+    /// picture is gone if it had the time to settle. While music still plays, pass 0 to keep its colours.
+    ///
+    /// For a picture that is going to stand still, pass infinity: a fade would never end there, and that of the start-up
+    /// would leave it black. A single image after `advance(0.0, now)` is then right.
+    pub fn wake(&mut self, hidden: f32) {
+        self.sky = Fading::default();
+        if hidden == f32::INFINITY {
+            self.intro = None;
+        }
+        if hidden > self.settings.music_settle {
+            self.end_show();
+            self.sparks = None;
+            self.colours.reset();
+            self.directed.clone_from(&self.settings);
+            // This also forgets the afterglow.
+            self.forget_textures();
+        }
+        for output in &mut self.outputs {
+            output.slow_parts = None;
+        }
     }
 
     /// A covered group missed the steps of the running wave. Resume in step without replaying them or replacing

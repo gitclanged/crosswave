@@ -1,11 +1,14 @@
 use crate::args::Size;
+use crosswave_core::desk::Monitor;
 use windows::{
     Win32::{
         Devices::Display::*,
-        Foundation::{LPARAM, RECT},
+        Foundation::{LPARAM, POINT, RECT},
         Graphics::Gdi::*,
+        System::Registry::*,
+        UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
     },
-    core::{BOOL, Error, PCWSTR, Result},
+    core::{BOOL, Error, HSTRING, PCWSTR, Result, w},
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -24,6 +27,32 @@ pub struct Display {
 }
 
 impl Display {
+    /// Only queried when building a shared picture. The system scale is a fallback for missing EDID.
+    pub fn monitor(&self) -> Monitor {
+        let origin = [self.bounds.left, self.bounds.top];
+        let (mut dpi, mut vertical) = (96, 96);
+        let mut data = [0u8; 4096];
+        let mut bytes = data.len() as u32;
+        let key = self.key.replace('#', r"\");
+        let path = HSTRING::from(format!(r"SYSTEM\CurrentControlSet\Enum\DISPLAY\{key}\Device Parameters"));
+        // SAFETY: Both outputs and the bounded registry buffer stay live. The display handle is borrowed.
+        let read = unsafe {
+            let handle = MonitorFromPoint(POINT { x: origin[0], y: origin[1] }, MONITOR_DEFAULTTONULL);
+            let _ = GetDpiForMonitor(handle, MDT_EFFECTIVE_DPI, &mut dpi, &mut vertical);
+            RegGetValueW(
+                HKEY_LOCAL_MACHINE,
+                &path,
+                w!("EDID"),
+                RRF_RT_REG_BINARY,
+                None,
+                Some(data.as_mut_ptr().cast()),
+                Some(&mut bytes),
+            )
+        };
+        let mm = if read.is_ok() && bytes >= 128 { physical_size(&data) } else { [0, 0] };
+        Monitor { origin, pixels: self.size().into(), mm, dpi }
+    }
+
     pub fn size(&self) -> Size {
         ((self.bounds.right - self.bounds.left) as u32, (self.bounds.bottom - self.bounds.top) as u32)
     }
@@ -40,6 +69,15 @@ impl Display {
             hz: 0,
         }
     }
+}
+
+fn physical_size(edid: &[u8; 4096]) -> [u32; 2] {
+    // Prefer the first detailed timing's millimetres to the base block's rounded centimetres.
+    let [a, b, c] = [66, 67, 68].map(|i| u32::from(edid[i]));
+    let mm = [a + ((c >> 4) << 8), b + ((c & 15) << 8)];
+    let base = [21, 22].map(|i| 10 * u32::from(edid[i]));
+    let plausible = base.contains(&0) || (0..2).all(|i| mm[i].abs_diff(base[i]) * 100 <= base[i] * 15);
+    if (edid[54] != 0 || edid[55] != 0) && !mm.contains(&0) && plausible { mm } else { base }
 }
 
 #[derive(Default)]
@@ -190,5 +228,20 @@ mod tests {
         assert_eq!(key(path), "DELA0B1#4&1f2e&0&UID4352");
         assert_eq!(key(""), "");
         assert_eq!(text(&[65, 66, 0, 67]), "AB");
+    }
+
+    #[test]
+    fn detailed_millimetres_take_priority_over_rounded_centimetres() {
+        let mut data = [0; 4096];
+        assert_eq!(physical_size(&data), [0, 0]);
+        data[21..23].copy_from_slice(&[60, 34]);
+        assert_eq!(physical_size(&data), [600, 340]);
+        data[54] = 1;
+        data[66..69].copy_from_slice(&[86, 80, 0x21]);
+        assert_eq!(physical_size(&data), [598, 336]);
+        data[66..69].copy_from_slice(&[64, 194, 0x31]);
+        assert_eq!(physical_size(&data), [600, 340]);
+        data[21..23].fill(0);
+        assert_eq!(physical_size(&data), [832, 450]);
     }
 }

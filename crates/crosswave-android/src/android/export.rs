@@ -1,7 +1,7 @@
 //! A dedicated context for the MediaCodec input surface. Kotlin owns the
 //! codec, sets each presentation time and swaps on the same worker thread.
 use super::{
-    Env, Object, Result, boundary, egl, read,
+    Env, Object, Result, boundary, egl, local, read,
     renderer::{Overlap, Renderer},
 };
 use crate::{
@@ -9,7 +9,7 @@ use crate::{
     video::{Recording, Timeline},
     viewport::Viewport,
 };
-use crosswave_core::{clock::LocalTime, settings::Settings};
+use crosswave_core::settings::Settings;
 use std::{cell::RefCell, path::Path};
 
 struct Export {
@@ -67,8 +67,7 @@ extern "system" fn Java_app_crosswave_Native_beginVideo(
         }
         let timeline = Timeline::new(fps as u32).ok_or("Invalid video rate")?;
         let size = (width as u32, height as u32);
-        let date = date as u32;
-        let time = LocalTime::new(date / 10000, date / 100 % 100, date % 100, second as f32 / 3600.);
+        let time = local(date, second);
         let view = Viewport::new(&Settings::from_text(&read(env, settings)?).0, size);
         let assets = import::load_assets(Path::new(&read(env, pack)?)).map_err(|_| "Missing video assets")?;
         let recording = Recording::new(&assets, timeline, time, view).map_err(|_| "Video scene failed")?;

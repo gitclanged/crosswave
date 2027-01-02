@@ -1,5 +1,5 @@
 use super::*;
-use crosswave_core::clock::LocalTime;
+use crosswave_core::{clock::LocalTime, cover::extract};
 use crosswave_scene::pass::Frame;
 use std::f32::consts::TAU;
 
@@ -158,6 +158,34 @@ fn a_change_of_volume_is_followed_at_once() {
     assert!((last(100, 1.0, 3) / loud - 1.0).abs() < 0.05);
 }
 
+/// Bluetooth devices that set their volume themselves: the samples stay as they are, whatever the phone says.
+#[test]
+fn a_volume_that_the_samples_do_not_follow_is_found_out_within_seconds() {
+    let (seconds, change) = (20, 8);
+    for loudness in [0.9, 0.2] {
+        let song = in_bits(&drums(seconds), loudness);
+        for (before, after) in [(0.03, 1.0), (0.1, 0.5), (0.5, 0.1), (1.0, 0.03)] {
+            // The highest sample of each second, with the change and as if the volume had always been the same.
+            let highest = |before: f32| {
+                let (mut sound, mut place, mut samples) = (Sound::default(), Place::default(), Vec::new());
+                let mut highest = vec![0.0_f32; seconds as usize + 1];
+                phone(&song, |snapshot, now, _| {
+                    let second = (now / 1_000_000_000) as usize;
+                    sound.hear(snapshot, RATE, now, if second < change { before } else { after });
+                    sound.take(&mut place, &mut samples);
+                    highest[second] = samples.iter().fold(highest[second], |most, sample| most.max(sample.abs()));
+                });
+                highest
+            };
+            let (changed, always) = (highest(before), highest(after));
+            for second in change + 6..seconds as usize - 1 {
+                let ratio = changed[second] / always[second];
+                assert!((ratio - 1.0).abs() < 0.2, "{loudness}, {before} to {after}, second {second}: {ratio}");
+            }
+        }
+    }
+}
+
 /// When beats begin, heard as a picture with 60 images a second would.
 fn beats(mut next: impl FnMut(&mut Analyser, usize) -> bool) -> Vec<f32> {
     let settings = Settings { music_enabled: true, music_mode: 1, ..Settings::default() };
@@ -286,6 +314,114 @@ fn battery_saver_ends_the_colours_even_in_the_middle_of_a_song() {
         image(&mut picture, &settings);
     }
     assert!(picture.is_calm());
+}
+
+#[test]
+fn only_what_plays_now_holds_the_colours_of_a_song() {
+    let Some((mut picture, _)) = scene() else { return };
+    let settings = Settings { music_enabled: true, ..Settings::default() };
+    picture.set_settings(&settings);
+    let (mut ear, mut sound) = (Ear::default(), Sound::default());
+    ear.choose(&settings, false, &mut picture);
+    // Somebody else may have listened before.
+    sound.hear(&[200; SNAPSHOT], RATE, 1, 1.0);
+    ear.hear(&sound);
+    assert!(ear.trust <= 0.0);
+    sound.hear(&[200; SNAPSHOT], RATE, 2, 1.0);
+    ear.hear(&sound);
+    assert!(ear.trust > 0.0);
+    // A paused player may go on sending silence.
+    sound.playing = false;
+    ear.hear(&sound);
+    assert!(ear.trust <= 0.0);
+
+    // The picture was hidden, and the last snapshot is old.
+    sound.playing = true;
+    for playing in [false, true] {
+        ear.close(&mut picture);
+        ear.choose(&settings, false, &mut picture);
+        ear.wake(0.0, playing, &mut sound, &mut picture);
+        ear.hear(&sound);
+        assert_eq!(ear.trust > 0.0, playing);
+    }
+    for _ in 0..61 {
+        ear.hear(&sound);
+        ear.follow(1.0 / 60.0, &settings, &mut picture);
+    }
+    assert!(ear.trust <= 0.0);
+}
+
+#[test]
+fn the_colours_of_a_cover_reach_each_picture_once_and_again_after_a_change_of_the_settings() {
+    let Some((mut picture, _)) = scene() else { return };
+    let settings = Settings { music_enabled: true, music_color_source: 1, ..Settings::default() };
+    picture.set_settings(&settings);
+    let (mut ear, mut sound) = (Ear::default(), Sound::default());
+    let red = extract(&[200, 20, 30, 255].repeat(64), 8, 8);
+    assert!(red.is_some());
+    sound.show(red);
+    sound.show(red);
+    assert_eq!(sound.cover.0, 1);
+    ear.choose(&settings, false, &mut picture);
+    ear.look(&sound, &mut picture);
+    assert_eq!(ear.cover, Some(1));
+    ear.choose(&settings, false, &mut picture);
+    assert_eq!(ear.cover, None);
+    sound.show(None);
+    ear.look(&sound, &mut picture);
+    assert_eq!(ear.cover, Some(2));
+}
+
+#[test]
+fn a_cover_gives_the_picture_its_colours() {
+    let settings = Settings { music_enabled: true, music_color_source: 1, ..Settings::default() };
+    let show = |cover: Option<[u8; 4]>| {
+        let (mut picture, _) = scene()?;
+        picture.set_settings(&settings);
+        let (mut ear, mut sound) = (Ear::default(), Sound::default());
+        ear.choose(&settings, false, &mut picture);
+        sound.show(cover.and_then(|pixel| extract(&pixel.repeat(64), 8, 8)));
+        phone(&in_bits(&drums(2), 0.5), |snapshot, now, _| {
+            sound.hear(snapshot, RATE, now, 1.0);
+            ear.hear(&sound);
+            ear.look(&sound, &mut picture);
+            ear.follow(1.0 / 80.0, &settings, &mut picture);
+            image(&mut picture, &settings);
+        });
+        Some(image(&mut picture, &settings))
+    };
+    let Some(none) = show(None) else { return };
+    let red = show(Some([200, 20, 30, 255]));
+    assert!(show(None).as_ref() == Some(&none) && red == show(Some([200, 20, 30, 255])));
+    assert!(red != Some(none) && red != show(Some([20, 30, 200, 255])));
+}
+
+#[test]
+fn a_picture_that_returns_keeps_only_the_colours_of_a_song_that_still_plays() {
+    let Some((mut picture, _)) = scene() else { return };
+    let settings = Settings { music_enabled: true, ..Settings::default() };
+    picture.set_settings(&settings);
+    let (mut ear, mut sound) = (Ear::default(), Sound::default());
+    for (visit, (playing, saver)) in [(true, false), (false, false), (true, true)].into_iter().enumerate() {
+        ear.choose(&settings, false, &mut picture);
+        sound.playing = true;
+        phone(&in_bits(&drums(3), 0.5), |snapshot, now, _| {
+            sound.hear(snapshot, RATE, now + visit as u64 * 10_000_000_000, 1.0);
+            ear.hear(&sound);
+            ear.follow(1.0 / 80.0, &settings, &mut picture);
+            image(&mut picture, &settings);
+        });
+        assert!(!picture.is_calm());
+        ear.close(&mut picture);
+        // Hours later. The listener stopped during a pause, and the new one has not said anything yet.
+        sound.playing = false;
+        ear.choose(&settings, saver, &mut picture);
+        ear.wake(10_000.0, playing, &mut sound, &mut picture);
+        let holds = playing && !saver;
+        assert_eq!((picture.is_calm(), sound.playing), (!holds, holds), "{visit}");
+        ear.hear(&sound);
+        assert_eq!(ear.trust > 0.0, holds, "{visit}");
+    }
 }
 
 #[test]

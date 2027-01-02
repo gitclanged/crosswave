@@ -6,6 +6,9 @@ use std::{
     process::Command,
 };
 
+#[path = "../crates/crosswave-export/src/icon.rs"]
+mod picture;
+
 /// Libraries that the program lists by name come from Windows, never from the folder that the program was downloaded to.
 pub fn search_only_system32(program: &str) {
     println!("cargo:rustc-link-arg-bin={program}=/DEPENDENTLOADFLAG:0x800");
@@ -15,15 +18,17 @@ pub fn search_only_system32(program: &str) {
 pub fn embed(program: &str, description: &str, manifest: &str, manifest_file: &Path) {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=../resources.rs");
+    println!("cargo:rerun-if-changed=../../crates/crosswave-export/src/icon.rs");
     println!("cargo:rerun-if-changed={}", manifest_file.display());
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     fs::write(out.join("program.ico"), icon()).unwrap();
+    let (script, compiled) = (format!("{program}.rc"), out.join(format!("{program}.res")));
     fs::copy(manifest_file, out.join(manifest_file.file_name().unwrap())).unwrap();
     let number = |part: &str| env::var(format!("CARGO_PKG_VERSION{part}")).unwrap();
     let version = number("");
     let numbers = format!("{},{},{},0", number("_MAJOR"), number("_MINOR"), number("_PATCH"));
     fs::write(
-        out.join("program.rc"),
+        out.join(&script),
         format!(
             r#"
 1 ICON "program.ico"
@@ -56,11 +61,11 @@ END"#
     .unwrap();
     let status = Command::new(resource_compiler())
         .current_dir(&out)
-        .args(["/nologo", "program.rc"])
+        .args(["/nologo", &script])
         .status()
         .expect("Install the Windows SDK to run rc.exe");
     assert!(status.success(), "rc.exe failed: {status}");
-    println!("cargo:rustc-link-arg-bin={program}={}", out.join("program.res").display());
+    println!("cargo:rustc-link-arg-bin={program}={}", compiled.display());
 }
 
 fn resource_compiler() -> PathBuf {
@@ -94,30 +99,11 @@ fn icon() -> Vec<u8> {
         }
         for y in (0..n).rev() {
             for x in 0..n {
-                let coord = |i: u8| (f32::from(i) + 0.5) / f32::from(n);
-                let (u, v) = (coord(x), coord(y));
-                let edge = |t: f32| ((t - 0.5).abs() - 0.28).max(0.);
-                let alpha = ((0.20 - edge(u).hypot(edge(v))) * f32::from(n) + 0.5).clamp(0., 1.);
-                let pixel = wave(u, v, 0.06) | ((alpha * 255.) as u32) << 24;
-                images.extend(pixel.to_le_bytes());
+                images.extend(picture::pixel(x.into(), y.into(), width).to_le_bytes());
             }
         }
         images.resize(offset - 6 - 16 * sizes.len() + length as usize, 0);
     }
     ico.extend(images);
     ico
-}
-
-/// The small picture on the programs' icon: two ribbons over a blue sea. Returns 0xRRGGBB.
-fn wave(x: f32, y: f32, stroke: f32) -> u32 {
-    let a = 0.53 + 0.19 * (x * 6.1 - 0.6).sin();
-    let b = 0.50 + 0.14 * (x * 7.4 + 0.6).sin();
-    let line = |center: f32| (1. - (y - center).abs() / stroke).max(0.);
-    let ribbon = if (y - a) * (y - b) < 0. { 0.18 } else { 0. };
-    let light = (0.83 * line(a) + 0.56 * line(b) + ribbon + 0.2 * (1. - (y - a).abs() * 3.).max(0.)).min(1.);
-    let mix = |start: f32, end: f32| {
-        let base = start + (end - start) * (x * 0.85 + (1. - y) * 0.15);
-        (base + (255. - base) * light) as u32
-    };
-    (mix(15., 3.) << 16) | (mix(64., 166.) << 8) | mix(152., 159.)
 }

@@ -22,8 +22,13 @@ fn main() {
         // Always overwrite both inputs, even when switching back to a development build.
         fs::write(out.join(arch), packed).unwrap();
     }
-    resources::embed("crosswave-setup", "Crosswave setup", "1 24 \"app.manifest\"", Path::new("app.manifest"));
-    resources::search_only_system32("crosswave-setup");
+    for (program, description) in [
+        ("crosswave-setup", "Crosswave setup"),
+        ("crosswave-wallpaper-engine-setup", "Crosswave setup for Wallpaper Engine"),
+    ] {
+        resources::embed(program, description, "1 24 \"app.manifest\"", Path::new("app.manifest"));
+        resources::search_only_system32(program);
+    }
 }
 
 fn pe_machine(exe: &[u8]) -> Option<u16> {

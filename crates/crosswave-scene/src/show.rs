@@ -116,6 +116,8 @@ const HALF: f32 = TAU / 2.0;
 /// How to draw an extra ribbon.
 pub(crate) struct Extra {
     pub placement: Placement,
+    /// Only the free part rolls away. The rest already has the twist of the wave.
+    roll: f32,
     /// Shares of the three lanes that the wave can show.
     pub voice: [f32; 3],
     /// How bright it is, and how much of it shows.
@@ -133,7 +135,7 @@ impl Extra {
         let [columns, rows] = self.reversed.map(|reversed| f32::from(u8::from(reversed)));
         let [x, y, ..] = wave.shift;
         let [bass, mid, treble] = self.voice;
-        [[lift, 1.0, joined, end], [bass, mid, treble, columns], wave.turn, [x, y, rows, 0.0]]
+        [[lift, 1.0, joined, end], [bass, mid, treble, columns], wave.turn, [x, y, rows, self.roll]]
     }
 }
 
@@ -575,6 +577,7 @@ impl Show {
             let end = if chance(7) < 0.5 { -1.0 } else { 1.0 };
             (joined < 1.0 && self.strength > 0.001).then_some(Extra {
                 placement,
+                roll: side * (0.8 + 1.8 * chance(8)) * smoothstep(age / 3.),
                 voice,
                 light: [light, self.strength],
                 joined: [joined, end],

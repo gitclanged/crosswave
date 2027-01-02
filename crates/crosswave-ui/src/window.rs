@@ -89,11 +89,14 @@ pub struct Window {
     /// The scroll position that was drawn last.
     shown: Cell<f32>,
     dialog: Cell<bool>,
+    /// The dialog's requested focus, independent of where the user has tabbed since.
+    dialog_focus: Cell<Id>,
     /// What had the focus before a dialog opened.
     before: Cell<Id>,
 
     hover: Cell<Id>,
     press: Cell<Id>,
+    last_press: Cell<Id>,
     /// Distance between the pointer and the scroll bar's thumb while it is dragged.
     drag: Cell<Option<f32>>,
     bar: Cell<bool>,
@@ -232,9 +235,11 @@ impl Window {
             scroll: Cell::new(0.),
             shown: Cell::new(0.),
             dialog: Cell::new(false),
+            dialog_focus: Cell::new(0),
             before: Cell::new(0),
             hover: Cell::new(0),
             press: Cell::new(0),
+            last_press: Cell::new(0),
             drag: Cell::new(None),
             bar: Cell::new(false),
             tracking: Cell::new(false),
@@ -494,15 +499,26 @@ impl Window {
         self.motion.borrow_mut().retain(|id| id >= SCROLL || nodes.iter().any(|n| n.id == id));
         let reachable = |id| nodes.iter().any(|n| n.id == id && self.usable(n, dialog));
         let mut target = self.focus.get();
+        fn title(nodes: &[Node]) -> Option<&str> {
+            nodes.iter().find(|n| matches!(n.kind, Kind::Dialog { .. })).map(|n| n.name.as_str())
+        }
+        let step = dialog && (self.dialog_focus.replace(focus) != focus || title(&old) != title(&nodes));
+        // Windows sends the second press to the same window, even after a new page has reused the id.
+        if turned || step || dialog != self.dialog.get() {
+            self.last_press.set(0);
+        }
         if dialog && !self.dialog.get() {
             self.before.set(target);
             target = focus;
         } else if !dialog && self.dialog.get() {
             target = self.before.get();
-        } else if first || turned && focus != 0 {
+        } else if step || first || turned && focus != 0 {
             target = focus;
         }
         self.dialog.set(dialog);
+        if dialog && !reachable(target) {
+            target = focus;
+        }
         if !reachable(target) {
             target = nodes.iter().find(|n| self.usable(n, dialog) && n.interactive()).map_or(0, |n| n.id);
         }
@@ -886,6 +902,7 @@ impl Window {
     }
 
     fn press_at(&self, x: f32, y: f32, double: bool) {
+        let previous = self.last_press.take();
         if self.close_popup() {
             return;
         }
@@ -893,6 +910,10 @@ impl Window {
             && track.contains(x, y)
             && !self.dialog.get()
         {
+            if double && previous != SCROLL {
+                return;
+            }
+            self.last_press.set(SCROLL);
             if thumb.contains(x, y) {
                 self.drag.set(Some(y - thumb.y));
                 self.capture();
@@ -903,9 +924,10 @@ impl Window {
             return;
         }
         let id = self.hit(x, y);
-        if id == 0 {
+        if id == 0 || double && previous != id {
             return;
         }
+        self.last_press.set(id);
         self.set_focus(id, false);
         let resets = |kind: &Kind| matches!(kind, Kind::Slider { .. } | Kind::Field { numeric: true, .. });
         if double && self.with(id, |n| resets(&n.kind)) == Some(true) {
@@ -1072,7 +1094,7 @@ impl Window {
     }
 
     /// Returns whether the key had a meaning here.
-    fn key(&self, key: VIRTUAL_KEY) -> bool {
+    fn key(&self, key: VIRTUAL_KEY, repeat: bool) -> bool {
         let popup = self.popup.borrow().clone();
         if let Some(popup) = popup {
             let toggles = key == VK_F4 || (key_down(VK_MENU) && matches!(key, VK_UP | VK_DOWN));
@@ -1082,7 +1104,7 @@ impl Window {
                 self.close_popup();
                 self.tab(key_down(VK_SHIFT));
             } else {
-                popup.key(key);
+                popup.key(key, repeat);
             }
             return true;
         }
@@ -1098,7 +1120,7 @@ impl Window {
             self.touch(id);
         }
         let taken = match kind {
-            Some(Kind::Field { .. }) => self.field_key(key, shift, control),
+            Some(Kind::Field { .. }) => self.field_key(key, shift, control, repeat),
             Some(Kind::Slider { step, last, page, .. }) => {
                 let to = match key {
                     VK_LEFT | VK_DOWN => step - 1,
@@ -1186,6 +1208,8 @@ impl Window {
                 self.reveal(next);
                 true
             }
+            // Enter can still be down when a button gets the focus back from another window.
+            Some(Kind::Button { .. } | Kind::CardButton { .. }) if key == VK_RETURN && repeat => true,
             Some(_) if matches!(key, VK_SPACE | VK_RETURN) => {
                 self.activate_control(id);
                 true
@@ -1226,7 +1250,7 @@ impl Window {
         true
     }
 
-    fn field_key(&self, key: VIRTUAL_KEY, shift: bool, control: bool) -> bool {
+    fn field_key(&self, key: VIRTUAL_KEY, shift: bool, control: bool, repeat: bool) -> bool {
         let motion = match key {
             VK_LEFT => Some(Move::Left),
             VK_RIGHT => Some(Move::Right),
@@ -1269,7 +1293,7 @@ impl Window {
                 // In a dialog, the highlighted button answers to Enter from every field.
                 let default = |n: &&Node| n.enabled && matches!(n.kind, Kind::Button { look: Look::Accent, .. });
                 let button = self.nodes.borrow().iter().rfind(default).map(|n| n.id);
-                if let Some(id) = button.filter(|_| self.dialog.get()) {
+                if let Some(id) = button.filter(|_| self.dialog.get() && !repeat) {
                     self.deliver(id, Event::Click);
                 }
             }
@@ -1565,7 +1589,7 @@ impl Window {
             WM_KEYDOWN | WM_SYSKEYDOWN => {
                 let key = VIRTUAL_KEY(w.0 as u16);
                 let wanted = message == WM_KEYDOWN || matches!(key, VK_UP | VK_DOWN);
-                if !wanted || !self.key(key) {
+                if !wanted || !self.key(key, l.0 & (1 << 30) != 0) {
                     return None;
                 }
             }
@@ -1701,5 +1725,110 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, w: WPARAM, l: LPAR
             }
         }
         DefWindowProcW(hwnd, message, w, l)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_double_click_stays_on_the_first_control_and_page() {
+        struct Dialog(Rc<Cell<(u32, bool)>>);
+        impl View for Dialog {
+            fn build(&mut self, ui: &mut Ui) {
+                let place = Rect::new(0., 0., 80., 32.);
+                let (page, confirm) = self.0.get();
+                ui.page(page);
+                ui.dialog(1);
+                ui.add(0, place, Kind::Dialog { footer: 0. }, if confirm { "Remove?" } else { "Update?" });
+                ui.add(1, place, Kind::Button { look: Look::Link, glyph: None }, "Remove the wallpaper");
+                ui.add(2, place.offset(80., 0.), Kind::Button { look: Look::Standard, glyph: None }, "Remove");
+                ui.add(3, place.offset(0., 36.), Kind::Field { text: "2".into(), numeric: true }, "Value");
+                let slider = Kind::Slider {
+                    step: 1,
+                    last: 2,
+                    page: 1,
+                    range: (0., 2.),
+                    value: 1.,
+                    curve: 1.,
+                    track: crate::Track::Plain,
+                };
+                ui.add(4, place.offset(80., 36.), slider, "Speed");
+            }
+            fn event(&mut self, _: &Window, _: Id, _: Event) {}
+        }
+        let options = Options { title: "", size: (160., 80.), min: None, files: false };
+        let state = Rc::new(Cell::new((0, false)));
+        let window = Window::open(&options, Box::new(Dialog(state.clone()))).unwrap();
+        let click = |x, y, double| {
+            window.press_at(x, y, double);
+            window.release_at(x, y);
+            window.queue.take()
+        };
+        assert_eq!(click(79., 12., false).back(), Some(&(1, Event::Click)));
+        assert!(click(81., 12., true).is_empty());
+        for step in [(0, true), (1, true)] {
+            click(10., 12., false);
+            state.set(step);
+            window.rebuild();
+            assert!(click(10., 12., true).is_empty());
+        }
+        for (x, id) in [(20., 3), (100., 4)] {
+            click(x, 48., false);
+            assert!(click(x, 48., true).contains(&(id, Event::Reset)));
+        }
+    }
+
+    #[test]
+    fn enter_twice_on_remove_cancels() {
+        struct Dialog(Rc<Cell<Id>>);
+        impl View for Dialog {
+            fn build(&mut self, ui: &mut Ui) {
+                let confirming = self.0.get() == 2;
+                ui.dialog(if confirming { 3 } else { 1 });
+                let button = Kind::Button { look: Look::Standard, glyph: None };
+                let place = Rect::new(0., 0., 80., 32.);
+                if !confirming {
+                    ui.add(2, place, button.clone(), "Remove");
+                }
+                ui.add(1, place, button.clone(), if confirming { "Delete" } else { "Update" });
+                ui.add(3, place, button, "Cancel");
+            }
+
+            fn event(&mut self, _: &Window, id: Id, _: Event) {
+                self.0.set(id);
+            }
+        }
+        let clicked = Rc::new(Cell::new(0));
+        let options = Options { title: "", size: (160., 80.), min: None, files: false };
+        let window = Window::open(&options, Box::new(Dialog(clicked.clone()))).unwrap();
+        window.focus.set(2);
+        window.rebuild();
+        for want in [2, 3] {
+            window.message(WM_KEYDOWN, WPARAM(VK_RETURN.0.into()), LPARAM(1));
+            window.dispatch();
+            assert_eq!(clicked.get(), want);
+        }
+    }
+
+    #[test]
+    fn enter_activates_a_button_once_and_space_still_repeats() {
+        struct Button;
+        impl View for Button {
+            fn build(&mut self, ui: &mut Ui) {
+                let button = Kind::Button { look: Look::Standard, glyph: None };
+                ui.add(1, Rect::new(0., 0., 80., 32.), button, "Align");
+            }
+            fn event(&mut self, _: &Window, _: Id, _: Event) {}
+        }
+
+        let options = Options { title: "", size: (160., 80.), min: None, files: false };
+        let window = Window::open(&options, Box::new(Button)).unwrap();
+        window.focus.set(1);
+        for (key, flags, clicks) in [(VK_RETURN, 1, 1), (VK_RETURN, 1 | (1 << 30), 1), (VK_SPACE, 1 | (1 << 30), 2)] {
+            window.message(WM_KEYDOWN, WPARAM(key.0.into()), LPARAM(flags));
+            assert_eq!(window.queue.borrow().len(), clicks);
+        }
     }
 }

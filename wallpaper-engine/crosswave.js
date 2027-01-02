@@ -1,5 +1,6 @@
 // Replays the pass list of crosswave-scene with WebGL 2. Every decision about the picture is made in the WebAssembly
-// module. A page opened from a file cannot fetch other files, so the build puts the module and the asset pack in data.js.
+// module. A page opened from a file cannot fetch other files, so data.js holds the module, the user's presets and the asset
+// pack, which only opens in the folder that it was made for.
 'use strict';
 
 const canvas = document.querySelector('canvas');
@@ -44,18 +45,23 @@ function get(key) {
 
 // Forgets an earlier problem, because what has just changed may have solved it.
 function retry() {
+  if (!renderer) return;
   problem = '';
   stale = true;
   document.getElementById('problem').hidden = true;
   schedule();
 }
 
-function report(error) {
-  problem = String(error?.message ?? error);
-  console.error(error);
+function say(text) {
+  problem = text;
   const note = document.getElementById('problem');
-  note.textContent = `Crosswave cannot draw the wave. ${problem}`;
+  note.textContent = text;
   note.hidden = false;
+}
+
+function report(error) {
+  console.error(error);
+  say(`Crosswave cannot draw the wave. ${error?.message ?? error}`);
 }
 
 function describe(what) {
@@ -437,10 +443,14 @@ window.wallpaperPropertyListener = {
 (async () => {
   const { instance } = await WebAssembly.instantiate(bytes(CROSSWAVE.module), {});
   core = instance.exports;
+  input(CROSSWAVE.presets);
+  core.presets();
   for (const [key, value] of Object.entries(early)) set(key, value);
   core.plays(tellsPlayback && playing);
+  input(location.href);
+  core.place();
   input(bytes(CROSSWAVE.pack));
-  if (!core.start()) throw new Error(text());
+  if (!core.start()) return say(text());
   renderer = new Renderer();
   followLimit = get('follow_engine_limit') === 'true';
   updateAudio();

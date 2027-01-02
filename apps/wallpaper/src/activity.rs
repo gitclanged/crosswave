@@ -28,18 +28,16 @@ pub struct Activity {
 
 impl Activity {
     pub fn paused(&self, settings: &Settings) -> bool {
-        self.manual
-            || self.suspended
-            || self.screen_off
-            || self.locked
-            || self.disconnected
-            || self.saver
-            || self.battery && settings.pause_on_battery
+        self.manual || self.resting() || self.saver || self.battery && settings.pause_on_battery
     }
 
     /// Whether nobody can see anything until Windows says otherwise.
     pub fn resting(&self) -> bool {
-        self.suspended || self.screen_off || self.locked || self.disconnected
+        self.screen_off || self.session_inactive()
+    }
+
+    pub fn session_inactive(&self) -> bool {
+        self.suspended || self.locked || self.disconnected
     }
 
     pub fn power(&mut self) {
@@ -291,6 +289,23 @@ mod tests {
         assert!(!covers(r(-1919, -100, 0, 980), &d, true));
         assert!(covers(r(-1920, -100, 3840, 2160), &d, false));
         assert!(!covers(r(0, 0, 1920, 1080), &d, true));
+    }
+
+    #[test]
+    fn only_leaving_the_session_ends_alignment() {
+        let mut a = Activity { screen_off: true, ..Default::default() };
+        assert!(a.resting() && !a.session_inactive());
+        a.session(WTS_SESSION_LOCK);
+        assert!(a.session_inactive());
+        a.session(WTS_SESSION_UNLOCK);
+        assert!(!a.session_inactive());
+        a.suspended = true;
+        assert!(a.session_inactive());
+        for event in [WTS_REMOTE_DISCONNECT, WTS_CONSOLE_DISCONNECT] {
+            let mut a = Activity::default();
+            a.session(event);
+            assert!(a.session_inactive());
+        }
     }
 
     #[test]

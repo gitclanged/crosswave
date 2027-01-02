@@ -30,6 +30,7 @@ pub const SAVE: char = '\u{e74e}';
 pub const CHECK: char = '\u{e73e}';
 pub const CHEVRON_RIGHT: char = '\u{e974}';
 pub const LINK: char = '\u{e8a7}';
+pub const SHARE: char = '\u{e72d}';
 pub const MUSIC: char = '\u{e8d6}';
 pub const EQUALIZER: char = '\u{e9e9}';
 pub const CYCLE: char = '\u{e895}';

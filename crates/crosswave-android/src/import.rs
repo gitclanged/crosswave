@@ -23,7 +23,7 @@ impl Issue {
     pub fn message(self) -> &'static str {
         match self {
             Self::Update(message) => message,
-            Self::Cancelled => "Cancelled.",
+            Self::Cancelled => "Canceled.",
             Self::Access => "Access was denied. Copy the file to Downloads and try again.",
             Self::Space => "There isn’t enough free space. Free some storage or choose a local copy.",
         }

@@ -1,19 +1,21 @@
 //! The wizard and silent mode run the same plan. A false progress reply cancels it.
-use crate::{Failure, Result, cleanup, cli::Options, firmware, payload, registry, shell};
+use crate::{
+    Failure, Report, Result, cleanup,
+    cli::Options,
+    firmware::{self, Source},
+    payload, registry, shell, step,
+};
 use crosswave_assets::FILE_NAME;
-use crosswave_scene::import;
 use std::{
     env, fs,
     io::{self, Write},
     path::{Path, PathBuf},
     process,
 };
-use windows::Win32::UI::Shell::{FOLDERID_Downloads, FOLDERID_LocalAppData, FOLDERID_Programs};
+use windows::Win32::UI::Shell::{FOLDERID_LocalAppData, FOLDERID_Programs};
 
 #[cfg(test)]
 mod tests;
-
-pub type Report<'a> = dyn FnMut(u8, &'static str) -> bool + 'a;
 
 #[derive(Clone)]
 pub struct Plan {
@@ -22,7 +24,7 @@ pub struct Plan {
     pub prefix: String,
     pub shortcut: PathBuf,
     pub settings: PathBuf,
-    pub keep: bool,
+    pub source: Source,
     pub startup: bool,
 }
 
@@ -58,21 +60,19 @@ fn place(chosen: Option<&Path>, registered: Option<PathBuf>, default: PathBuf, u
 impl Plan {
     pub fn new(mut options: Options, exe: &Path) -> Result<Self> {
         let local = shell::folder(&FOLDERID_LocalAppData)?;
-        let prefix = r"Software\Microsoft\Windows\CurrentVersion".to_owned();
+        let prefix = registry::PREFIX.to_owned();
         let registered = registry::location(&prefix).filter(|dir| dir.join("crosswave.exe").is_file());
         // An update keeps what the user has chosen since.
         let startup = options.startup.unwrap_or_else(|| registered.is_none() || registry::startup(&prefix));
         let dir = place(options.dir.as_deref(), registered, local.join(r"Programs\Crosswave"), options.uninstall)?;
         let settings = local.join("Crosswave");
         let known = firmware::installed(&dir).or_else(|| firmware::installed(&settings));
-        let keep = !options.uninstall && options.pup.is_none() && known.is_some();
-        if !options.uninstall && options.pup.is_none() {
-            options.pup = import::suggest(&[exe.parent(), shell::folder(&FOLDERID_Downloads).ok().as_deref()]);
-        }
+        let source =
+            if options.uninstall { Source::default() } else { Source::new(options.pup.take(), known.is_some(), exe) };
         Ok(Self {
             options,
             dir,
-            keep,
+            source,
             startup,
             settings,
             shortcut: shell::folder(&FOLDERID_Programs)?.join("Crosswave.lnk"),
@@ -123,18 +123,7 @@ impl Plan {
             return self.remove(report);
         }
         let app = payload::unpack()?;
-        let pack = if self.keep {
-            None
-        } else {
-            let pup = self.options.pup.as_ref().ok_or_else(|| {
-                Failure::new(
-                    4,
-                    "Choose your PS3 update file. In quiet mode use --pup PATH.",
-                    "No PS3UPDAT.PUP selected.",
-                )
-            })?;
-            Some(firmware::build(pup, report)?)
-        };
+        let pack = if self.source.keep { None } else { Some(self.source.build(report)?) };
         let setup = fs::read(env::current_exe()?)?;
         self.install(&app, pack.as_deref(), &setup, report)
     }
@@ -246,10 +235,6 @@ impl Plan {
         let _ = fs::remove_dir(&self.dir);
         Ok(())
     }
-}
-
-fn step(report: &mut Report, percent: u8, label: &'static str) -> Result<()> {
-    if report(percent, label) { Ok(()) } else { Err(Failure::cancelled()) }
 }
 
 pub fn staging(path: &Path, pid: u32) -> PathBuf {

@@ -27,7 +27,7 @@ impl Page {
 
     pub fn icon(self) -> char {
         match self {
-            Self::Group("Colours") => glyph::COLOUR,
+            Self::Group("Colors") => glyph::COLOUR,
             Self::Group("Wave") => glyph::WAVE,
             Self::Group("Sparkles") => glyph::SPARKLE,
             Self::Group("Effects") => glyph::EFFECTS,
@@ -41,7 +41,7 @@ impl Page {
 
 pub fn pages() -> Vec<Page> {
     let mut pages = Vec::new();
-    for d in DESCRIPTORS.iter().filter(|d| d.scope != Scope::EngineOnly) {
+    for d in DESCRIPTORS.iter().filter(|d| d.scope != Scope::EngineOnly && d.group != Page::Displays.title()) {
         if !pages.contains(&Page::Group(d.group)) {
             pages.push(Page::Group(d.group));
         }
@@ -53,6 +53,8 @@ pub fn pages() -> Vec<Page> {
 /// The symbol on a setting's card.
 pub fn icon(key: &str) -> char {
     match key {
+        "seamless" => glyph::DISPLAY,
+        _ if crosswave_core::settings::alignment_key(key) => glyph::POSITION,
         "month" => glyph::CALENDAR,
         "time_of_day" | "color_night" | "music_settle" => glyph::CLOCK,
         "color_mode"
@@ -75,8 +77,8 @@ pub fn icon(key: &str) -> char {
         | "music_ripple_way" | "music_riffs" => glyph::WAVE,
         "wave_height" | "sparkle_drift" | "music_wave" | "music_dance" => glyph::HEIGHT,
         "wave_position" | "wave_offset" | "sparkle_spread" | "music_spread" => glyph::POSITION,
-        "wave_scale" | "sparkle_size" | "sparkle_variety" | "music_sizes" => glyph::SIZE,
-        "wave_tilt" | "rotation" | "music_flow" | "music_spin" => glyph::ROTATE,
+        "wave_scale" | "tall_fill" | "sparkle_size" | "sparkle_variety" | "music_sizes" => glyph::SIZE,
+        "wave_tilt" | "wave_twist" | "rotation" | "music_flow" | "music_spin" => glyph::ROTATE,
         "sparkles_enabled" | "sparkle_count" | "music_sparkles" | "music_births" | "music_shimmer" => glyph::SPARKLE,
         "wave_speed" | "sparkle_speed" | "music_speed" | "music_smoothness" | "limit_frame_rate" | "frame_rate"
         | "calm_frame_rate" => glyph::SPEED,
@@ -94,7 +96,8 @@ pub fn icon(key: &str) -> char {
 /// The label where settings of several pages stand together.
 pub fn full_label(d: &Descriptor) -> Cow<'static, str> {
     let part = match d.group {
-        "Wave" => "Wave",
+        // Its label speaks of the screen, so it needs no word about the wave.
+        "Wave" if d.key != "tall_fill" => "Wave",
         "Sparkles" => "Sparkle",
         _ => return d.label.into(),
     };
@@ -191,9 +194,7 @@ mod tests {
         let mut count = 0;
         for page in pages() {
             assert!(matches!(page, Page::General) || page.icon() != glyph::SETTINGS, "{page:?}");
-            if let Page::Group(group) = page {
-                count += DESCRIPTORS.iter().filter(|d| listed(d, group)).count();
-            }
+            count += DESCRIPTORS.iter().filter(|d| listed(d, page.title())).count();
         }
         assert_eq!(count, DESCRIPTORS.iter().filter(|d| d.scope != Scope::EngineOnly).count());
         for d in DESCRIPTORS.iter().filter(|d| d.scope != Scope::EngineOnly) {

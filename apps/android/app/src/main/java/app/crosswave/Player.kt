@@ -6,7 +6,12 @@ import android.hardware.display.DisplayManager
 import android.opengl.GLES30.*
 import android.opengl.GLUtils
 import android.os.*
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.util.Log
 import android.view.*
+import kotlinx.coroutines.flow.MutableStateFlow
 import java.time.LocalDateTime
 import java.util.concurrent.CountDownLatch
 import kotlin.math.roundToInt
@@ -14,13 +19,22 @@ import kotlin.math.roundToInt
 internal const val SKY = 0xff172d50.toInt()
 internal const val SEA = 0xff417795.toInt()
 
-/** One looper owns one Choreographer and one thread-local Rust player for its entire life. */
+/** How often a picture that cannot be drawn is set up again before it waits for a change. */
+private const val RETRIES = 3
+private const val SECOND = 1_000_000_000L
+private const val LOST = "The wave can’t be drawn right now. Close and open Crosswave to try again."
+
+/**
+ * One looper owns one Choreographer and one thread-local Rust player for its entire life. [hint]: whether the picture itself
+ * says what is missing. [inApp]: this is the preview beside the settings, which shows what [edit] says and not the file.
+ */
 internal class Player(
     private val context: Context,
     private val hint: Boolean,
+    private val inApp: Boolean,
     private val palette: ((Int, Int) -> Unit)? = null,
 ) : Choreographer.FrameCallback {
-    private val thread = HandlerThread("Crosswave").apply { start() }
+    private val thread = HandlerThread("Crosswave", Process.THREAD_PRIORITY_DISPLAY).apply { start() }
     private val worker = Handler(thread.looper)
     private val main = Handler(Looper.getMainLooper())
     private val vsync by lazy { Choreographer.getInstance() }
@@ -28,29 +42,45 @@ internal class Player(
     private val power = context.getSystemService(PowerManager::class.java)
     private val display = (if (Build.VERSION.SDK_INT >= 30) runCatching { context.display }.getOrNull() else null)
         ?: context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
+
+    /** Why there is no wave. In the app, the preview is too small for words, and nobody could hear them. */
+    val trouble = MutableStateFlow<String?>(null)
+
     private val saver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = reload(false)
     }
 
+    // For the service thread.
     private var watching = false
+    private var holder: SurfaceHolder? = null
     @Volatile private var active = false
+
+    // For the render thread.
     private var surface: Surface? = null
     private var width = 0
     private var height = 0
+    /** The last settings that could be read. */
     private var text: String? = null
     private var ready = false
+    private var running = false
     private var retries = 0
+    /** Since when there has been no image, by a clock that goes on while the phone sleeps. */
+    private var hiddenAt: Long? = null
     private var date = 0
     private var second = 0
     private var clockAt = 0L
-    private var sampleAt = 0L
-    private var refreshHz = 60f
+    private var coloursAt = 0L
+    /** The display's rate at the moment, its highest one, and what it was asked for. In images per second. */
+    private var present = 60f
+    private var highest = 60f
+    private var asked = -1f
 
     /** Redraw can precede visibility. Post exactly one buffer in that case. */
     fun show(holder: SurfaceHolder, animate: Boolean = true, redraw: Boolean = false, wait: Boolean = false) {
         val target = holder.surface
         val bounds = Rect(holder.surfaceFrame)
         if (!target.isValid || bounds.isEmpty) return
+        this.holder = holder
         active = animate
         if (animate && !watching) {
             watching = true
@@ -60,40 +90,59 @@ internal class Player(
         }
         dispatch(wait) {
             if (animate && !active) return@dispatch
-            val reuse = redraw && ready && surface === target && width == bounds.width() && height == bounds.height()
+            worker.removeCallbacks(release)
+            val same = ready && surface === target && width == bounds.width() && height == bounds.height()
+            // While the phone wakes up, Android reports the same surface again and again.
+            if (same && running && animate && !redraw) return@dispatch
             surface = target
             width = bounds.width()
             height = bounds.height()
             retries = 0
             try {
-                if (reuse) configure(immediate = true) else bind()
+                if (same) configure(immediate = true) else bind()
             } finally {
-                if (!animate) detach()
+                // The picture often becomes visible right afterwards and can then go on with what is there.
+                if (!animate) worker.postDelayed(release, 2_000)
             }
         }
     }
 
     fun edit(settings: String) {
         worker.post {
+            if (settings == text) return@post
             text = settings
-            if (active && ready) configure()
+            update()
         }
     }
 
     fun reload(pack: Boolean) {
         worker.post {
-            if (!active) return@post
-            if (pack) bind() else if (ready) configure()
+            if (!pack) return@post update()
+            retries = 0
+            if (active) bind()
+        }
+    }
+
+    private fun update() {
+        if (!active) return
+        if (ready) return configure()
+        // It has given up. Whoever changes something wants to see it, so it is worth another try.
+        if (retries > RETRIES) {
+            retries = 0
+            bind()
         }
     }
 
     private val retry = Runnable { if (active) bind() }
+    private val release = Runnable { if (!active) detach() }
 
     private fun bind() {
         val target = surface?.takeIf { it.isValid } ?: return
         vsync.removeFrameCallback(this)
         worker.removeCallbacks(retry)
         ready = false
+        running = false
+        asked = -1f
         if (!Native.available) {
             // Only a build with no native library can permanently give the
             // surface to Canvas. Never connect Canvas to an EGL window.
@@ -108,52 +157,74 @@ internal class Player(
             return
         }
         when (Native.attach(target, dir.resolve(PACK).path)) {
-            0 -> {
+            Native.READY -> {
                 ready = true
                 configure(immediate = true)
             }
-            1 -> {
-                placeholder(width, height, if (hint) "Open Crosswave to choose PS3UPDAT.PUP" else null)
-                if (!Native.present()) recover()
-            }
+            Native.NO_PACK -> say(if (inApp) "Choose your update file again. The button is at the end of this page."
+                else "Open Crosswave to choose PS3UPDAT.PUP")
+            Native.TOO_WEAK -> say("This phone’s graphics chip can’t draw the wave")
             else -> recover()
         }
     }
 
+    private fun say(text: String) {
+        trouble.value = text
+        placeholder(width, height, text.takeIf { hint })
+        if (!Native.present()) recover()
+    }
+
     private fun recover() {
         ready = false
+        running = false
         Ears.leave(this)
         Native.detach(true)
         // Give the compositor a buffer even during context recovery.
         val target = surface?.takeIf { it.isValid } ?: return
-        if (Native.attach(target, "") == 1) {
-            placeholder(width, height, if (hint) "This display couldn’t draw the wave" else null)
+        if (Native.attach(target, "") == Native.NO_PACK) {
+            placeholder(width, height, LOST.takeIf { hint })
             Native.present()
         }
-        if (active && retries++ < 3) worker.postDelayed(retry, 250L * retries)
+        if (!active) return
+        if (retries < RETRIES) worker.postDelayed(retry, 250L * (retries + 1))
+        else if (retries == RETRIES) {
+            Log.w("Crosswave", "Gave up drawing after $RETRIES more tries")
+            trouble.value = LOST
+        }
+        retries++
     }
 
     private fun configure(immediate: Boolean = false) {
-        val target = surface?.takeIf { it.isValid } ?: return
+        if (surface?.isValid != true) return
         val mode = display?.mode
-        refreshHz = display?.supportedModes?.filter {
+        highest = display?.supportedModes?.filter {
             it.physicalWidth == mode?.physicalWidth && it.physicalHeight == mode.physicalHeight
         }?.maxOfOrNull { it.refreshRate } ?: display?.refreshRate ?: 60f
-        val settings = text ?: runCatching { dir.readSettings() }.getOrDefault("")
-        val cap = Native.configure(settings, power.isPowerSaveMode, refreshHz, width, height)
-        if (active && Native.listens()) Ears.listen(this, context) else Ears.leave(this)
-        val rate = when {
-            !active || cap < 0 -> 0f
-            cap == 0 -> refreshHz
-            else -> cap.toFloat().coerceAtMost(refreshHz)
+        // A file that cannot be read for a moment must not look like a reset.
+        if (!inApp || text == null) dir.readStored(CONFIG)?.let { text = it }
+        if (!Native.configure(text.orEmpty(), power.isPowerSaveMode, inApp, width, height)) return recover()
+        val listens = Native.listens()
+        hiddenAt?.let {
+            Ears.wake(context, (SystemClock.elapsedRealtimeNanos() - it) / SECOND.toFloat(), listens)
+            hiddenAt = null
         }
-        if (Build.VERSION.SDK_INT >= 30) {
-            runCatching { target.setFrameRate(rate, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT) }
-        }
+        if (active && listens) Ears.listen(this, context, Native.covers()) else Ears.leave(this)
         vsync.removeFrameCallback(this)
+        running = active
         clockAt = 0L
-        sampleAt = 0L
-        if (immediate) render(System.nanoTime()) else vsync.postFrameCallback(this)
+        coloursAt = 0L
+        if (immediate) render(System.nanoTime()) else {
+            vote()
+            vsync.postFrameCallback(this)
+        }
+    }
+
+    /** Asks the display for as many images as the picture needs now. Without music those are fewer. */
+    private fun vote() {
+        val rate = (if (active && ready) Native.rate() else 0f).coerceAtMost(highest)
+        if (rate == asked || Build.VERSION.SDK_INT < 30) return
+        asked = rate
+        runCatching { surface?.setFrameRate(rate, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT) }
     }
 
     override fun doFrame(frameTimeNanos: Long) {
@@ -166,24 +237,28 @@ internal class Player(
             val local = LocalDateTime.now()
             date = local.year * 10000 + local.monthValue * 100 + local.dayOfMonth
             second = local.toLocalTime().toSecondOfDay()
-            clockAt = frameTimeNanos + 1_000_000_000L
-        }
-        val sample = active && palette != null && frameTimeNanos >= sampleAt
-        val next = Native.frame(frameTimeNanos, date, second, sample)
-        if (next < -1) return recover()
-        retries = 0
-        if (sample) {
-            val pair = Native.colours()
-            if (pair != 0L) {
-                main.post { if (active) palette?.invoke((pair ushr 32).toInt(), pair.toInt()) }
-                sampleAt = frameTimeNanos + if (sampleAt == 0L) 6_000_000_000L else 60_000_000_000L
+            present = display?.refreshRate ?: 60f
+            clockAt = frameTimeNanos + SECOND
+            if (active && palette != null && frameTimeNanos >= coloursAt) {
+                coloursAt = frameTimeNanos + 60 * SECOND
+                val pair = Native.colours(date, second)
+                if (pair != 0L) main.post { if (active) palette.invoke((pair ushr 32).toInt(), pair.toInt()) }
             }
         }
+        val next = Native.frame(frameTimeNanos, date, second, present)
+        if (next < -1) return recover()
+        retries = 0
+        trouble.value = null
+        vote()
         if (next == -1L || !active) return
-        // Wake one refresh early for capped animation. Rust keeps the absolute deadline.
-        val wait = next - System.nanoTime() - (1_000_000_000L / refreshHz).toLong()
-        if (wait >= 1_000_000L) vsync.postFrameCallbackDelayed(this, wait / 1_000_000L)
-        else vsync.postFrameCallback(this)
+        val wait = (next - System.nanoTime()) / 1_000_000L
+        if (wait >= 1) vsync.postFrameCallbackDelayed(this, wait) else vsync.postFrameCallback(this)
+    }
+
+    /** The preview can move to another view, and that one's surface may come before the old one goes. */
+    fun hide(old: SurfaceHolder) {
+        // In any case, nobody may draw on it after this.
+        if (holder === old) hide(wait = true) else dispatch(wait = true) {}
     }
 
     fun hide(wait: Boolean = false) {
@@ -198,11 +273,12 @@ internal class Player(
     private fun detach() {
         vsync.removeFrameCallback(this)
         worker.removeCallbacks(retry)
+        worker.removeCallbacks(release)
+        if (ready) hiddenAt = SystemClock.elapsedRealtimeNanos()
         ready = false
+        running = false
         Ears.leave(this)
-        if (Build.VERSION.SDK_INT >= 30) {
-            runCatching { surface?.setFrameRate(0f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT) }
-        }
+        vote()
         if (Native.available) Native.detach(false)
         surface = null
     }
@@ -232,16 +308,18 @@ internal class Player(
 private fun background(canvas: Canvas, hint: String?) {
     val w = canvas.width
     val h = canvas.height
-    val brush = Paint(Paint.ANTI_ALIAS_FLAG)
+    val brush = TextPaint(Paint.ANTI_ALIAS_FLAG)
     brush.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), SKY, SEA, Shader.TileMode.CLAMP)
     canvas.drawPaint(brush)
     if (hint != null) {
         brush.shader = null
         brush.color = Color.WHITE
-        brush.textAlign = Paint.Align.CENTER
-        brush.textSize = w / 24f
-        brush.textSize *= (w * 0.85f / brush.measureText(hint)).coerceAtMost(1f)
-        canvas.drawText(hint, w / 2f, h / 2f, brush)
+        // Android's picker may show this much smaller than the screen, so a few large words in several lines.
+        brush.textSize = minOf(w, h) / 14f
+        val text = StaticLayout.Builder.obtain(hint, 0, hint.length, brush, w * 17 / 20)
+            .setAlignment(Layout.Alignment.ALIGN_CENTER).build()
+        canvas.translate(w * 0.075f, (h - text.height) / 2f)
+        text.draw(canvas)
     }
 }
 

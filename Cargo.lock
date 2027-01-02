@@ -74,7 +74,7 @@ dependencies = [
 
 [[package]]
 name = "crosswave-android"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "crosswave-assets",
  "crosswave-core",
@@ -83,19 +83,31 @@ dependencies = [
 
 [[package]]
 name = "crosswave-assets"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "crosswave-firmware",
+ "hmac",
  "miniz_oxide",
+ "sha1",
 ]
 
 [[package]]
 name = "crosswave-core"
-version = "1.0.0"
+version = "1.1.0"
+
+[[package]]
+name = "crosswave-export"
+version = "1.1.0"
+dependencies = [
+ "crosswave-assets",
+ "crosswave-core",
+ "miniz_oxide",
+ "windows 0.101.0",
+]
 
 [[package]]
 name = "crosswave-firmware"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "aes",
  "ctr",
@@ -106,14 +118,14 @@ dependencies = [
 
 [[package]]
 name = "crosswave-rsx"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "windows 0.62.2",
 ]
 
 [[package]]
 name = "crosswave-scene"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "crosswave-assets",
  "crosswave-core",
@@ -123,9 +135,11 @@ dependencies = [
 
 [[package]]
 name = "crosswave-setup"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "crosswave-assets",
+ "crosswave-core",
+ "crosswave-export",
  "crosswave-scene",
  "crosswave-ui",
  "miniz_oxide",
@@ -134,7 +148,7 @@ dependencies = [
 
 [[package]]
 name = "crosswave-ui"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "windows 0.101.0",
  "windows-core 0.101.0",
@@ -143,10 +157,11 @@ dependencies = [
 
 [[package]]
 name = "crosswave-wallpaper"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "crosswave-assets",
  "crosswave-core",
+ "crosswave-export",
  "crosswave-scene",
  "crosswave-ui",
  "windows 0.101.0",
@@ -155,7 +170,7 @@ dependencies = [
 
 [[package]]
 name = "crosswave-web"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "crosswave-assets",
  "crosswave-core",
@@ -548,10 +563,11 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "crosswave-assets",
  "crosswave-core",
+ "crosswave-export",
  "crosswave-firmware",
  "crosswave-rsx",
  "sha2",

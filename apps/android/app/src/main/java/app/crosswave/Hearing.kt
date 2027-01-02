@@ -35,6 +35,15 @@ internal class Hearing {
         playing = active
     }
 
+    /** Whether anybody listens now. That goes on for a moment after the last player has stopped. */
+    fun listens(now: Long) = playing || now < until
+
+    /**
+     * Whether to ask now and then for the volume and for calls. [plays]: whether an app plays, also if that is a call. One may
+     * begin right after the music too.
+     */
+    fun watches(plays: Boolean, now: Long) = plays || listens(now)
+
     /** During a call, nobody listens from now on. */
     fun hush() {
         playing = false
@@ -91,7 +100,7 @@ internal class Hearing {
 
     /** What to do next, or null to sleep until something changes. Ask again when the time has come. */
     fun next(now: Long): Next? {
-        if (forbidden || (!playing && now >= until)) return if (open) Next(Act.CLOSE, now) else null
+        if (forbidden || !listens(now)) return if (open) Next(Act.CLOSE, now) else null
         if (!open) return Next(Act.OPEN, maxOf(openAt, now))
         // Whoever plays without a sound may have moved to an output that this visualizer does not belong to.
         val deaf = !taken && now - soundAt >= RENEW && now - openedAt >= RENEW

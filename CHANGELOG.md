@@ -5,7 +5,54 @@ and versions follow [Semantic Versioning](https://semver.org).
 
 Versions before 1.0.0 were previews.
 
-## [Unreleased]
+## [1.1.0] - 2027-01-02
+
+### Added
+
+- **One picture across displays** on Windows stretches the wave across your desk. Align the screens in full screen,
+  leave room for the bezels and use a moving bar to match displays with different delays.
+- **Wallpaper Engine export and setup.** Export your present look and saved presets from
+  *Settings > General > Wallpaper Engine*, or run the setup for Wallpaper Engine without the app. The copy is marked
+  private, leaves Workshop projects alone and only runs in its original folder. The wave follows music a little less
+  closely there than in the app.
+- **Fill tall screens** under *Settings > Wave* shows more of the wave and gives its curves and sparkles more room on
+  narrow and vertical displays.
+- **Twist** turns the wave into slow, uneven loops. Leave it at 0 for the original wave.
+- *My own colors* under *Colors come from* keeps your background colors while music plays.
+- **Android** (developer preview): colors from album art through notification access without reading notifications,
+  **Save power without music** (about 60 images per second while calm, on at first), a color picker with hue,
+  saturation and hex code, and a full-screen or side-by-side preview.
+
+### Changed
+
+- Crosswave now uses American spelling. Choose *Album art* under *Colors come from* to use the colors your player shows.
+- Saving or choosing a preset no longer changes where the colors come from.
+- *Other colors at night* only show while *Time of day* follows the clock, as their description says. On Android they are
+  only listed then.
+- The names of all downloads start with the version and say what the file is for.
+
+### Fixed
+
+- On displays with different refresh rates, the wave no longer reacts twice to the same beat.
+- Leaving a saved preset for *Auto* restores the settings you had there, and preset names starting with stars and spaces
+  no longer disappear.
+- Moving *Resolution* no longer makes the afterglow go dark for a moment, and Crosswave recognizes a replacement display
+  when you return from a game.
+- Android: picked colors stay however you leave the picker. The preview has the proportions of the screen and shows only
+  the color being picked. After unlocking, the wallpaper shows the current colors and time of day at once.
+- Android: **Change this preset** no longer makes other presets stronger, Bluetooth headphone volume changes keep the
+  right wave strength, saving a video works when the phone draws faster than it encodes, and unreadable files never
+  clear your settings or presets.
+
+### Which file to download
+
+- `windows-setup` installs or updates the Windows app without administrator rights.
+- `windows-portable` runs the app without setup. Take `x64` for most PCs and `arm64` for those with a Snapdragon or another
+  Arm processor.
+- `wallpaper-engine-setup` only makes the wallpaper for Wallpaper Engine and doesn't install the app.
+
+You need `PS3UPDAT.PUP` from PlayStation on first install. The programs are not signed, so Windows may warn about them.
+`SHA256SUMS` lists their checksums.
 
 ## [1.0.0] - 2027-01-01
 
@@ -13,14 +60,14 @@ The first public release: the PlayStation 3 menu background as a wallpaper for W
 need the PS3 system software file `PS3UPDAT.PUP`, which PlayStation offers for download. Crosswave asks for it and builds
 the wallpaper from it on your PC.
 
-- **The console's own picture.** The same wave, sparkles and light as on a PS3, with its colours for each month and time of
+- **The console's own picture.** The same wave, sparkles and light as on a PS3, with its colors for each month and time of
   day, in any resolution and at any frame rate.
 - **Light.** A program of less than 2 MB. It pauses while a window covers the desktop, and frees everything while you play
   a game.
-- **Yours to change.** Colours for day and night, speed, size, tilt, glow, and the number, size, spread and speed of the
+- **Yours to change.** Colors for day and night, speed, size, tilt, glow, and the number, size, spread and speed of the
   sparkles. Each display can have its own settings.
 - **A music visualizer**, off at first. The wave follows what the PC plays. *Auto* directs everything to suit the song, 13
-  presets keep one look, and you can save your own. The colours can come from the album cover.
+  presets keep one look, and you can save your own. The colors can come from the album art.
 
 `crosswave-setup` installs it and needs no administrator rights. The other two files run without setup: `x64` for most
 PCs, `arm64` for those with a Snapdragon or another Arm processor. The programs are not signed, so Windows may warn about
@@ -30,35 +77,35 @@ them. `SHA256SUMS` lists their checksums.
 
 ### Fixed
 
-- In a silent part of a song the picture no longer turns dark. The colours stay as bright as the music left them.
-- A single sound, such as that of a message, no longer brings music colours for a long time while a muted video plays. The
-  colours now wait for a song at most four times as long as you have heard it, and never longer than 90 seconds.
-- A thin dark line between opposite colours of an album cover is gone.
+- In a silent part of a song the picture no longer turns dark. The colors stay as bright as the music left them.
+- A single sound, such as that of a message, no longer brings music colors for a long time while a muted video plays. The
+  colors now wait for a song at most four times as long as you have heard it, and never longer than 90 seconds.
+- A thin dark line between opposite colors in album art is gone.
 
 ## [0.2.6] - 2027-01-01
 
 ### Added
 
-- **Your own colours for the night.** Choose *My own colours* under *Settings > Colours*, then switch on *Other colours at
-  night*. Two more colours fade in around 6 in the evening and leave around 6 in the morning. With the PS3's colours, the
+- **Your own colors for the night.** Choose *My own colors* under *Settings > Colors*, then switch on *Other colors at
+  night*. Two more colors fade in around 6 in the evening and leave around 6 in the morning. With the PS3's colors, the
   picture has always followed the clock.
 - The Android wallpaper can follow music too, with the same presets and settings, and its saved videos last five seconds.
   It is for developers to build and has not been tried on a phone yet.
 
 ### Changed
 
-- **Clouds instead of a swirl.** Music now moves the colours as soft clouds without a fixed form: the bass makes the large
+- **Clouds instead of a swirl.** Music now moves the colors as soft clouds without a fixed form: the bass makes the large
   ones swell, melodies and high notes move the others. *Auto* no longer chooses *Swirl*, which is softer too and stays as a
-  choice under *Colour shape*. The preset Choir has clouds now.
-- **The colours stay in quiet parts of a song.** As long as your player tells Windows that it is playing, a silence no longer
-  brings back your own colours. The wave still comes to rest. If nothing can be heard for 90 seconds, for example because
-  the player is muted, your own colours return.
+  choice under *Color shape*. The preset Choir has clouds now.
+- **The colors stay in quiet parts of a song.** As long as your player tells Windows that it is playing, a silence no longer
+  brings back your own colors. The wave still comes to rest. If nothing can be heard for 90 seconds, for example because
+  the player is muted, your own colors return.
 
 ### Fixed
 
-- **Blocky edges between the colours**, most of all with album covers that have only a few. Each colour now passes into the
-  next over a wide stretch, and the background has sixteen times as many pixels while music colours it.
-- Dark album covers no longer leave grey patches.
+- **Blocky edges between the colors**, most of all with album art that has only a few. Each color now passes into the
+  next over a wide stretch, and the background has sixteen times as many pixels while music colors it.
+- Dark album art no longer leaves gray patches.
 
 ## [0.2.5] - 2027-01-01
 
@@ -73,8 +120,8 @@ them. `SHA256SUMS` lists their checksums.
 
 - While music plays, new sparkles come from the wave as you see it. They used to begin where the wave would be without
   music. Without music nothing has changed.
-- The presets now also choose ripples, riffs, spin, dark moments, *Loud and quiet*, the shape and amount of the colours, and
-  how long they take to settle. Until now these came from your own settings. *Strength* and *Colours come from* stay yours,
+- The presets now also choose ripples, riffs, spin, dark moments, *Loud and quiet*, the shape and amount of the colors, and
+  how long they take to settle. Until now these came from your own settings. *Strength* and *Colors come from* stay yours,
   but Supernova and Ultraviolet add to your strength. To change anything else in a preset, press *Change*. If your player's
   own volume is low and a preset hardly moves, do that and lower *Loud and quiet*.
 
@@ -85,9 +132,9 @@ them. `SHA256SUMS` lists their checksums.
 - With music, a short stall every two seconds is gone.
 - **Missed bass hits.** Much dance music mutes its bass for a moment to make room for each kick. Crosswave took those kicks
   for weak ones and ignored most of them.
-- **Colours from the album cover.** They were mixed into your own colours, so that an orange cover turned a cyan wave grey.
-  Now they take the place of yours while music plays. Warm colours no longer look brown, and similar ones no longer have a
-  grey stripe between them.
+- **Colors from album art.** They were mixed into your own colors, so orange album art turned a cyan wave gray.
+  Now they take the place of yours while music plays. Warm colors no longer look brown, and similar ones no longer have a
+  gray stripe between them.
 
 ## [0.2.4] - 2027-01-01
 
@@ -97,8 +144,8 @@ them. `SHA256SUMS` lists their checksums.
   second, because the wave then moves by only about half a pixel from one to the next. At 500 Hz that is a quarter of the
   work, for Crosswave and for Windows. The first sound brings the full rate back. To have it all the time, turn off
   *Settings > Performance > Save power without music*.
-- With your own background colours, each image needs a little less graphics time, with and without music.
-- *React to music* needs no extra graphics memory any more while nothing plays: 8 MB less for each display.
+- With your own background colors, each image needs a little less graphics time, with and without music.
+- *React to music* needs no extra graphics memory anymore while nothing plays: 8 MB less for each display.
 - Each image takes less processor time.
 - Displays with different refresh rates side by side, such as 144 and 60 Hz, now all move evenly.
 - **Riffs play on the wave itself.** The extra bright line above the wave is gone. Each note of a guitar or another
@@ -113,35 +160,35 @@ them. `SHA256SUMS` lists their checksums.
   was quiet. That made the wave sticky.
 - The dark parts of the background flickered with the wave in loud songs, most of all on very wide and upright screens. Wide
   screens were also darker than others.
-- In songs with slow beats, every bar counted as a drop, with a new colour and a new shape each time.
+- In songs with slow beats, every bar counted as a drop, with a new color and a new shape each time.
 - Music without drums could turn the whole background black for some seconds. Some light now always stays.
 - *Subwoofer*, and a wave that listens to *Bass and drums*, no longer answer to claps and picked notes.
 - With a long *Settling time*, smooth extra ribbons disappeared before they had become part of the wave.
-- Album cover colours: no more jumps in the afterglow and between albums that share a colour, no fade to other colours
-  when the desktop comes back into view, and another try if Windows does not answer at first. In Wallpaper Engine the
-  cover's main colour counts as much as the others.
+- Colors from album art no longer jump in the afterglow or between albums that share a color. They no longer fade to
+  other colors when the desktop comes back into view. Crosswave tries again if Windows does not answer at first.
+  In Wallpaper Engine the main color in the album art counts as much as the others.
 - The first start of a new version takes a third of the time again.
-- Music without beats now changes the shape of the colours and the place where they start as well.
+- Music without beats now changes the shape of the colors and the place where they start as well.
 - The wave and its extra ribbons need about a fifth less graphics time while music plays.
 
 ## [0.2.2] - 2027-01-01
 
 ### Added
 
-- **Colours that spread from the wave.** New colours start at a part of the ribbon, each time at another one, and run into
-  each other like ink in water. *Colour shape* offers *Clouds*, *Swirl*, *From the wave* and the former *Bands*. *Auto*
+- **Colors that spread from the wave.** New colors start at a part of the ribbon, each time at another one, and run into
+  each other like ink in water. *Color shape* offers *Clouds*, *Swirl*, *From the wave* and the former *Bands*. *Auto*
   changes between the first three with the song.
 - **Dark moments.** Quiet passages and the breath before a drop let black into the background, and the drop brings the
   light back. *Dark moments* sets how dark it gets, and 0 keeps the background bright.
-- **Colours from the album cover.** The visualizer can use the colours of the cover that your player shows, on Windows
-  and in Wallpaper Engine. Choose *The album cover* in *Colours come from*.
-- **Auto for what each part listens to.** With *My own settings*, the wave, the sparkles and the light with the colours can
+- **Colors from album art.** On Windows and in Wallpaper Engine, the visualizer can use the colors in the album art
+  your player shows. Choose *Album art* under *Colors come from*.
+- **Auto for what each part listens to.** With *My own settings*, the wave, the sparkles and the light with the colors can
   each be on *Auto*. Crosswave then gives each of them a part of the music and changes that with the song.
-- *Light and colours listen to*: the part of the music that drives the light pulse and the music colours.
+- *Light and colors listen to*: the part of the music that drives the light pulse and the music colors.
 
 ### Changed
 
-- A new colour hardly shows an edge any more. Only while a song builds up do colours sweep visibly across the picture.
+- A new color hardly shows an edge anymore. Only while a song builds up do colors sweep visibly across the picture.
 - Fast passages without bass keep their pace: beats are also found in the middle and high notes.
 - Extra ribbons no longer float to the middle and fade. They bend into the present form of the wave, point by point, even
   while it turns or hangs upside down, and become part of it.
@@ -159,8 +206,8 @@ them. `SHA256SUMS` lists their checksums.
 - **Guitar riffs.** Crosswave hears each note and strum of a guitar or another leading melody, and its pitch. Riffs run
   through the cloth like a shaken rope, and over most visualizer shapes a bright string draws the melody. *Riffs* sets how
   strongly.
-- **Music colours.** Chords and drops send colours across the background in the ripple direction, with a light tint
-  on the wave and sparkles. Your own colours return when the music pauses or stops.
+- **Music colors.** Chords and drops send colors across the background in the ripple direction, with a light tint
+  on the wave and sparkles. Your own colors return when the music pauses or stops.
 - *Extra ribbon shape*: smooth like the wave, or the form of the sound. *Spin speed*: how fast the wave turns.
 
 ### Changed
@@ -182,7 +229,7 @@ them. `SHA256SUMS` lists their checksums.
 ### Added
 
 - **A music visualizer.** Crosswave can follow what the PC plays, never the microphone. Off at first. On *Auto* it
-  picks shapes, movements, colours and strengths that suit the song, and changes them on a beat every 10 to 30 seconds.
+  picks shapes, movements, colors and strengths that suit the song, and changes them on a beat every 10 to 30 seconds.
   Twelve presets keep one look, from *Gentle pulse* to *Supernova*, and each can be the start for your own. All of it is
   also a setting:
   - The ribbon turns into the music's waveform, its spectrum, or three threads for bass, middle and high notes. The last
@@ -192,12 +239,12 @@ them. `SHA256SUMS` lists their checksums.
     make the light pulse. High notes shimmer like mother-of-pearl.
   - Sparkles fly off the crests, and their number, size, spread and speed follow the music.
   - Loudness is measured against other music and against the last minutes, so quiet passages and quiet songs move the wave
-    a little and loud ones a lot. Afterwards it settles back into the normal wave.
-- **Settings for each display**: rotation, size, tilt, position, brightness, colour, sparkles, resolution and frame
+    a little and loud ones a lot. Afterward it settles back into the normal wave.
+- **Settings for each display**: rotation, size, tilt, position, brightness, color, sparkles, resolution and frame
   limit. Crosswave can also leave single displays alone.
 - Sparkles up to three times as large as before, and as few as you like. New settings for their spread, a mix of sizes,
   and drifting up like embers or down like snow.
-- New settings for a slow colour cycle and the wave's horizontal position, and wider ranges for its size and tilt.
+- New settings for a slow color cycle and the wave's horizontal position, and wider ranges for its size and tilt.
 - The app asks for the PS3 update file when it has no wave data, so it also works without setup. *Settings > General*
   can load another file, and `--pup` does the same from the command line.
 - Double-clicking a slider or its value sets it back to the original.
@@ -207,7 +254,7 @@ them. `SHA256SUMS` lists their checksums.
 
 - The settings, the icon's menu and setup follow the Windows 11 design, in light, dark and contrast themes. They work
   with the keyboard and with screen readers.
-- The new colour picker shows every change on the desktop while you drag.
+- The new color picker shows every change on the desktop while you drag.
 - A single click on the icon opens the settings.
 
 ### Fixed
@@ -228,10 +275,10 @@ them. `SHA256SUMS` lists their checksums.
 
 ### Added
 
-- The PS3 menu background as a native wallpaper for Windows 10 and 11 on x64 and Arm64, with the original colours for
+- The PS3 menu background as a native wallpaper for Windows 10 and 11 on x64 and Arm64, with the original colors for
   each month and time of day.
 - A setup program that builds the wallpaper from your own `PS3UPDAT.PUP`.
-- A settings window for colours, wave, sparkles, effects and performance. Changes show at once.
+- A settings window for colors, wave, sparkles, effects and performance. Changes show at once.
 - Any resolution and frame rate, with an optional frame limit. Drawing at up to four times the display's resolution.
 - Pausing while the desktop is covered, the screen is off, the PC is locked or, if you like, on battery.
 - A Wallpaper Engine version for personal use, with the same settings.

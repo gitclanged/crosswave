@@ -15,3 +15,5 @@ a later record replaces an earlier one.
 | [0008](0008-own-controls-drawn-with-direct2d.md) | Own Windows 11 controls, drawn with Direct2D | Accepted |
 | [0009](0009-fewer-images-without-music.md) | Fewer images without music on fast displays | Accepted |
 | [0010](0010-one-picture-of-the-wave.md) | One picture of the wave in the README | Accepted |
+| [0011](0011-one-picture-across-displays.md) | One picture across displays on a physical desk | Accepted |
+| [0012](0012-personal-copies-for-wallpaper-engine.md) | Personal copies for Wallpaper Engine | Accepted |

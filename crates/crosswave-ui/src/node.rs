@@ -215,6 +215,18 @@ pub struct Ui<'a> {
 }
 
 impl<'a> Ui<'a> {
+    /// Measures a view without opening a window.
+    pub fn layout(
+        view: &mut dyn View,
+        (width, height): (f32, f32),
+        text_scale: f32,
+    ) -> windows::core::Result<Vec<Node>> {
+        let canvas = Canvas::new(1., text_scale)?;
+        let mut ui = Ui::new(&canvas, width, height);
+        view.build(&mut ui);
+        Ok(ui.nodes)
+    }
+
     pub(crate) fn new(canvas: &'a Canvas, width: f32, height: f32) -> Self {
         Self {
             canvas,

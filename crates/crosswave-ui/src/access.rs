@@ -253,8 +253,8 @@ impl IRawElementProviderSimple_Impl for Element_Impl {
             UIA_ControlTypePropertyId => control_type(&node.kind).0.into(),
             UIA_LocalizedControlTypePropertyId => match node.kind {
                 Kind::Toggle { .. } => BSTR::from("toggle switch").into(),
-                Kind::Color { .. } => BSTR::from("colour button").into(),
-                Kind::Spectrum { .. } => BSTR::from("colour field").into(),
+                Kind::Color { .. } => BSTR::from("color button").into(),
+                Kind::Spectrum { .. } => BSTR::from("color field").into(),
                 _ => VARIANT::default(),
             },
             UIA_IsControlElementPropertyId | UIA_IsContentElementPropertyId => true.into(),

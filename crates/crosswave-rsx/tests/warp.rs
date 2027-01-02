@@ -565,7 +565,7 @@ fn additive_outputs_stay_finite() {
                 }
             }
         }
-        println!("finite additive colour: {file}");
+        println!("finite additive color: {file}");
     }
 }
 
@@ -618,5 +618,5 @@ fn filtered_exports() {
             }
         }
     }
-    println!("matched {} MRT colours and {} physical vertex slots in isolation", counts[0], counts[1]);
+    println!("matched {} MRT colors and {} physical vertex slots in isolation", counts[0], counts[1]);
 }

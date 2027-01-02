@@ -74,7 +74,7 @@ The edge ramp in the second texture coordinate and the index buffer are describe
 [wave-surface.md](wave-surface.md).
 
 **Target size, read** (`0x50dd0`). Native size when the screen is higher than 720 lines, otherwise twice the size in
-both directions. At 576 lines or fewer the wave is also drawn a second time with a small offset into another colour
+both directions. At 576 lines or fewer the wave is also drawn a second time with a small offset into another color
 channel (flag C+0x1b4).
 
 ## Background target
@@ -112,16 +112,16 @@ each frame draws the copy and, over it, the new picture with `_Alpha = ss(elapse
 
 | Uniform | Value |
 | --- | --- |
-| `_Colour1` | colour **2** of `BACKGROUND.mnu` · tint (C+0x230): background, at v = 0 |
-| `_Colour2` | colour **1** · tint (C+0x220): background, at v = 1 |
-| `_Colour3`, `_Colour4` | colours 3 and 4 · tint (C+0x240, C+0x250): wave, at u = 0 and u = 1 |
+| `_Colour1` | color **2** of `BACKGROUND.mnu` · tint (C+0x230): background, at v = 0 |
+| `_Colour2` | color **1** · tint (C+0x220): background, at v = 1 |
+| `_Colour3`, `_Colour4` | colors 3 and 4 · tint (C+0x240, C+0x250): wave, at u = 0 and u = 1 |
 | `_Tex0` (and 1, 2) | wave target |
 | `_Back` | background target |
 | `_Noise`, `_NoiseJitter` | 32 × 32 random bytes made once (`0x84e8c`), and two random numbers in 0…1 per draw |
 | `_Dither` | 1/255 |
 | `_HDRParams` | `(EXPOSURE, 1/WHITE LEVEL², screen fade, GLARE THRESH)`, **run** (`0x70c44`) |
 
-The numbers of colours 1 and 2 really are swapped. The result before tone mapping is
+The numbers of colors 1 and 2 really are swapped. The result before tone mapping is
 
 ```text
 background · mix(_Colour1, _Colour2, v)  +  wave · mix(_Colour3, _Colour4, u)            u, v: screen position 0…1
@@ -143,7 +143,7 @@ glare[i] = (f / clamp(f, 0, 1)) · (f − GLARE THRESH) / 8              f = ton
 | `preexpose_ExposeTex1`, 128 × 128, two half floats | glare[max(r, c)], tone[c] | glare strength in alpha, blue |
 | `preexpose_Noise`, 32 × 32, new every frame | trunc(255 · min(1, 8 · `DITHER` · (0.5 + 0.5·noise))) | the shader divides it by 8 |
 
-Coordinates are texels, `8 · colour`. The half floats are cut off, not rounded. `glare[0]` is 0/0 on the console; we did
+Coordinates are texels, `8 · color`. The half floats are cut off, not rounded. `glare[0]` is 0/0 on the console; we did
 not check that single texel. `DITHER` is 1/255 unless a file sets it. Evaluating the formulas directly in the shader is
 simpler. It needs the table's offset of 1/16, see [frame-pipeline.md](frame-pipeline.md#composite-and-tone-curve). `H`
 takes these values from `HDR.mnu` in `0x25c0c`. `screen fade` is 1 except when the system dims the whole picture.
@@ -205,13 +205,13 @@ m = (month − 1) + (day − 1)/days in the month
 February counts as 28 days. 29 February gives the same value as the 28th.
 
 The preset follows a schedule (`0x9c98c`): `night` until 1:00, `yoake` (dawn) from 5:00 to 7:00, `day` from 11:00 to
-13:00, `higure` (dusk) from 17:00 to 19:00, `night` again from 23:00. Between these spans the two neighbouring presets
+13:00, `higure` (dusk) from 17:00 to 19:00, `night` again from 23:00. Between these spans the two neighboring presets
 are mixed with `ss(position in the gap)`, all menus together.
 
 A timer does this **once per second**, with a transition of 1 s for the settings and the background. Mixing and fading
 therefore never stop, and there is no visible step at any hour. It pauses while a special mode is active.
 
-The plug-in also computes the colour of the XMB's own interface from the month and the hour and sends it to the system.
+The plug-in also computes the color of the XMB's own interface from the month and the hour and sends it to the system.
 It does not tint the wave.
 
 ## Modes
@@ -232,7 +232,7 @@ requests them by name. Their use and duration are unknown.
 `coldboot2` is requested with 3 s, but mode 1 ignores that: each frame removes 1 % of the distance. Half of the way takes
 69 frames (1.15 s), 95 % takes 298 frames (5 s).
 
-**Tint** multiplies the four colours (C+0x260). It is 1 normally. The system's background brightness level n (0…5) sets
+**Tint** multiplies the four colors (C+0x260). It is 1 normally. The system's background brightness level n (0…5) sets
 it to `1 − 0.15·n` over 1 s. The fade curve is `ss` or, in its second form, `1 − exp(−10 · elapsed/duration)`. **Run**
 (`0x5334c`).
 
@@ -248,8 +248,8 @@ All of these only replace one number in the chain and can change every frame.
 | Position, tilt | `POS`, `ANG ROT` | World matrix. |
 | Brightness of the wave | `BRIGHTNESS` and `FRESNEL` together | Light is added before tone mapping, so high values turn white. |
 | Contrast of the folds | `FALLOFF`, `MIPMAP BIAS` | |
-| Background colour | colours 1 and 2 | They multiply the month picture, as a vertical gradient. For a free choice of colour, replace the background target. |
-| Wave colour | colours 3 and 4 | Horizontal gradient. The wave's light itself has no colour, so this sets it exactly. |
+| Background color | colors 1 and 2 | They multiply the month picture, as a vertical gradient. For a free choice of color, replace the background target. |
+| Wave color | colors 3 and 4 | Horizontal gradient. The wave's light itself has no color, so this sets it exactly. |
 | Overall dimming | tint, or `EXPOSURE` | The tint covers background and wave, not the particles. `EXPOSURE` also changes the glare. |
 | Time of day, season | `t` and `m` | Any value is valid. The preset schedule can use another time than the background. |
 | Night look | `NIGHT BLEND`, `NIGHT WHIT BIAS`, the four times, `DAYSPREAD` | Keep each `BEGIN` below its `END`. |

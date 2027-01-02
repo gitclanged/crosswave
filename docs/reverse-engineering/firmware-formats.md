@@ -32,7 +32,7 @@ any other mismatch is damage.
 
 ## Tar archives
 
-The outer archive uses the old GNU header (`ustar`, two spaces). In that flavour the bytes at 345 are not a path
+The outer archive uses the old GNU header (`ustar`, two spaces). In that flavor the bytes at 345 are not a path
 prefix. Of its 50 files, 23 are named `dev_flash_NNN.tar.aa.<date>` and one `dev_flash3_023.tar.aa.<date>`.
 Together they hold 1153 entries, none with a path of 100 characters or more.
 
@@ -71,7 +71,7 @@ Decryption has three steps:
 | 0x2C | 4 | 2 if compressed (zlib) |
 
 The digest covers the decrypted but still compressed bytes. All 72 sections of the 24 packages match theirs. Every
-package has three sections: two plain 64-byte descriptions and the encrypted, compressed tar. The code recognises the
+package has three sections: two plain 64-byte descriptions and the encrypted, compressed tar. The code recognizes the
 tar by its content, not by its position.
 
 The header's signature is not checked. It would prove that Sony made the package, whereas the digests only prove that
@@ -110,7 +110,7 @@ files add day and night blending, for example.
 
 Two files in `icons.qrc` use an older `KEY=[value]` form without the `#MNU` line. They are not read.
 
-The parser keeps repeated keys and lets the last one win. That is our choice; the console's behaviour is unknown.
+The parser keeps repeated keys and lets the last one win. That is our choice; the console's behavior is unknown.
 
 ## Textures
 
@@ -120,7 +120,7 @@ pitch field differs: day files hold the size of the first level (8192) with the 
 size (256) without a flag. Both have the same layout. Night levels are 2 × 2 averages to within 0.5 steps; the small levels
 of the day files differ from that by up to 7.8 steps on average, so the stored levels must be used, not regenerated ones.
 
-**TGA**: all six images are uncompressed true colour (type 2) and declare a bottom-left origin.
+**TGA**: all six images are uncompressed true color (type 2) and declare a bottom-left origin.
 
 | File | Size | Bits | Notes |
 |---|---|---|---|

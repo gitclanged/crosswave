@@ -4,6 +4,7 @@
 //! the last bit and tells exactly where the second one goes on. The result has no gaps, unlike the 20 snapshots a second
 //! that Android sends by itself, and the analyser can treat it like any other sound.
 use crosswave_core::{
+    cover::Palette,
     music::{Analyser, Levels},
     settings::Settings,
 };
@@ -24,8 +25,13 @@ const RING: usize = 16384;
 const RESTS: f32 = 0.5;
 /// Seconds that the memory of the highest sample takes to fade.
 const FORGETS: f32 = 60.0;
+/// The same right after a change of the volume, and for how long. By then the next peaks have told what it really did.
+const RELEARNS: f32 = 2.0;
+const DOUBTS: f32 = 6.0;
 /// The gain leaves this much room for the next peak.
 const ROOM: f32 = 0.95;
+/// Seconds for which a player counts as playing without a new snapshot.
+const TRUSTS: f32 = 1.0;
 /// Android's zero, and the step from there to full scale.
 const ZERO: u8 = 128;
 const FULL: f32 = 128.0;
@@ -80,8 +86,13 @@ impl Stitcher {
     }
 }
 
-/// The sound of this process. One listener writes it, and each picture reads it at its own pace.
+/// The sound of this process and what is known about its player. One listener writes it, and each picture reads it at its own
+/// pace.
 pub struct Sound {
+    /// Whether an app is playing, as far as anybody can tell. A paused song gives its colours back, a quiet passage keeps them.
+    pub playing: bool,
+    /// The colours of its cover, and a number that changes with them.
+    cover: (u32, Option<Palette>),
     stitcher: Stitcher,
     ring: Box<[f32]>,
     written: u64,
@@ -92,11 +103,15 @@ pub struct Sound {
     /// The highest sample lately, and the factor by which the phone's volume has changed it.
     peak: f32,
     volume: f32,
+    /// For how long nobody can be sure that the last change of the volume has changed the samples too.
+    doubt: f32,
 }
 
 impl Default for Sound {
     fn default() -> Self {
         Self {
+            playing: true,
+            cover: (0, None),
             stitcher: Stitcher::default(),
             ring: vec![0.0; RING].into(),
             written: 0,
@@ -104,6 +119,7 @@ impl Default for Sound {
             silent: RESTS,
             peak: 1.0,
             volume: 1.0,
+            doubt: 0.0,
         }
     }
 }
@@ -116,6 +132,13 @@ pub struct Place {
 }
 
 impl Sound {
+    /// The colours of the song's cover, or `None` if it has none.
+    pub fn show(&mut self, cover: Option<Palette>) {
+        if self.cover.1 != cover {
+            self.cover = (self.cover.0.wrapping_add(1), cover);
+        }
+    }
+
     /// Takes a snapshot of unsigned samples around 128. `now`: when it was taken, in nanoseconds. `volume`: the factor by
     /// which the phone's volume is supposed to have changed them.
     pub fn hear(&mut self, snapshot: &[u8], rate: u32, now: u64, volume: f32) {
@@ -143,7 +166,14 @@ impl Sound {
     /// themselves, and then the samples are as loud as ever. The peaks tell.
     fn gain(&mut self, highest: f32, seconds: f32, volume: f32) -> f32 {
         let volume = if volume.is_finite() { volume.clamp(0.001, 1.0) } else { 1.0 };
-        self.peak = highest.max(self.peak * (volume / self.volume) * (-seconds / FORGETS).exp());
+        if volume != self.volume {
+            self.doubt = DOUBTS;
+        }
+        let fades = if self.doubt > 0.0 { RELEARNS } else { FORGETS };
+        self.doubt = (self.doubt - seconds).max(0.0);
+        // No sample is higher than full scale, whatever the volume says.
+        let known = (self.peak * volume / self.volume).min(1.0);
+        self.peak = highest.max(known * (-seconds / fades).exp());
         self.volume = volume;
         (1.0 / volume).min(ROOM / self.peak)
     }
@@ -170,9 +200,12 @@ pub struct Ear {
     samples: Vec<f32>,
     analyser: Option<Box<Analyser>>,
     last: Levels,
-    /// When the sound was last asked for, and for how long it has not been since.
-    asked: u64,
-    alone: f32,
+    /// When the sound was last asked for, unless this picture has just begun to listen. And for how much longer that proves
+    /// that something plays.
+    asked: Option<u64>,
+    trust: f32,
+    /// Which cover the scene has.
+    cover: Option<u32>,
 }
 
 impl Ear {
@@ -195,12 +228,28 @@ impl Ear {
             self.analyser = None;
         }
         self.listens = listens;
+        // The scene drops its cover when the source of the colours changes.
+        self.cover = None;
+    }
+
+    /// The picture comes back after `hidden` seconds. If something plays at this moment, the scene holds the song's colours
+    /// until its sound arrives. They would only leave and come back.
+    pub fn wake(&mut self, hidden: f32, playing: bool, sound: &mut Sound, scene: &mut Scene) {
+        let holds = playing && self.listens;
+        scene.wake(if holds { 0.0 } else { hidden });
+        self.trust = if holds { TRUSTS } else { 0.0 };
+        if holds {
+            // The last listener may have stopped during a pause.
+            sound.playing = true;
+        }
     }
 
     /// The picture disappears or stands still. Its wave finds back to its usual form when it moves again.
     pub fn close(&mut self, scene: &mut Scene) {
         self.listens = false;
         self.last = Levels::default();
+        // What was asked for before says nothing about the moment when the picture returns.
+        (self.asked, self.trust) = (None, 0.0);
         if let Some(analyser) = &mut self.analyser {
             analyser.pause();
         }
@@ -211,8 +260,19 @@ impl Ear {
 
     pub fn hear(&mut self, sound: &Sound) {
         sound.take(&mut self.place, &mut self.samples);
-        if self.asked != sound.asked {
-            (self.asked, self.alone) = (sound.asked, 0.0);
+        if self.asked.replace(sound.asked).is_some_and(|asked| asked != sound.asked) {
+            self.trust = TRUSTS;
+        }
+        if !sound.playing {
+            self.trust = 0.0;
+        }
+    }
+
+    /// Hands the cover's colours over when they have changed.
+    pub fn look(&mut self, sound: &Sound, scene: &mut Scene) {
+        let (number, palette) = sound.cover;
+        if self.cover.replace(number) != Some(number) {
+            scene.set_cover(palette);
         }
     }
 
@@ -221,8 +281,8 @@ impl Ear {
         if seconds <= 0.0 {
             return;
         }
-        self.alone += seconds;
-        scene.set_playing(self.asked > 0 && self.alone < 1.0);
+        scene.set_playing(self.trust > 0.0);
+        self.trust -= seconds;
         if self.samples.is_empty() && self.last == Levels::default() && scene.is_calm() {
             // Nothing plays, and the last song has left nothing behind. This is also all that happens without permission.
             return;

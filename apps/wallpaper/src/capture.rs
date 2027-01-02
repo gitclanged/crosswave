@@ -61,6 +61,10 @@ pub fn render(settings: &Settings, path: &Path, (width, height): Size, time: f64
         .flatten()
         .map(std::fs::read)
         .transpose()?;
+    #[cfg(debug_assertions)]
+    if let Ok(layout) = std::env::var("CROSSWAVE_DESK") {
+        return desk::render(&gpu, &mut renderer, &mut show, settings, &layout, (width, height), time, path, container);
+    }
     let desc = D3D11_TEXTURE2D_DESC {
         Width: width,
         Height: height,
@@ -195,3 +199,6 @@ fn encode(
         encoder.Commit()
     }
 }
+
+#[cfg(debug_assertions)]
+mod desk;

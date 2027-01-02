@@ -30,6 +30,7 @@ unsafe extern "C" {
     pub fn glCreateShader(kind: u32) -> u32;
     pub fn glShaderSource(shader: u32, count: i32, sources: *const *const c_char, lengths: *const i32);
     pub fn glCompileShader(shader: u32);
+    pub fn glGetShaderInfoLog(shader: u32, size: i32, length: *mut i32, text: *mut c_char);
     pub fn glDeleteShader(shader: u32);
     pub fn glCreateProgram() -> u32;
     pub fn glAttachShader(program: u32, shader: u32);
@@ -62,6 +63,7 @@ unsafe extern "C" {
     pub fn glBindFramebuffer(target: u32, name: u32);
     pub fn glFramebufferTexture2D(target: u32, attachment: u32, kind: u32, name: u32, level: i32);
     pub fn glCheckFramebufferStatus(target: u32) -> u32;
+    pub fn glInvalidateFramebuffer(target: u32, count: i32, attachments: *const u32);
     pub fn glGenBuffers(count: i32, names: *mut u32);
     pub fn glDeleteBuffers(count: i32, names: *const u32);
     pub fn glBindBuffer(target: u32, name: u32);
@@ -69,5 +71,4 @@ unsafe extern "C" {
     pub fn glDrawArrays(mode: u32, start: i32, count: i32);
     pub fn glDrawArraysInstanced(mode: u32, start: i32, count: i32, instances: i32);
     pub fn glDrawElements(mode: u32, count: i32, ty: u32, offset: *const c_void);
-    pub fn glReadPixels(x: i32, y: i32, w: i32, h: i32, format: u32, ty: u32, out: *mut c_void);
 }

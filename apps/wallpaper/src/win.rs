@@ -43,6 +43,7 @@ thread_local! {
 
 #[derive(Debug)]
 pub enum Event {
+    Align(crate::align::Input),
     Editor,
     Command(Command),
     /// Where the icon's menu should open, and whether the keyboard asked for it.
@@ -202,6 +203,7 @@ impl Window {
                 (PCWSTR(controller.as_ptr()), controller_proc as _),
                 (PREVIEW, preview_proc as _),
                 (WALL, wall_proc as _),
+                (crate::align::CLASS, crate::align::procedure as _),
             ];
             for (name, proc) in classes {
                 let class = WNDCLASSW {
@@ -295,7 +297,8 @@ unsafe extern "system" fn controller_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LP
     match msg {
         EDITOR => post(Event::Editor),
         WM_CLOSE => post(Event::Command(Command::Exit)),
-        WM_DISPLAYCHANGE | WM_SETTINGCHANGE | WM_DPICHANGED => post(Event::Layout),
+        WM_DISPLAYCHANGE => crate::align::layout_changed(),
+        WM_SETTINGCHANGE | WM_DPICHANGED => post(Event::Layout),
         WM_WTSSESSION_CHANGE => post(Event::Session(w.0 as u32)),
         WM_POWERBROADCAST => {
             // SAFETY: Forward the untouched OS notification payload synchronously.
@@ -429,6 +432,44 @@ impl Timer {
             }
             let index = (result.0 - WAIT_OBJECT_0.0) as usize;
             Ok((index < count).then_some(index))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::align::{Input::Key, procedure};
+    use windows::Win32::UI::Input::KeyboardAndMouse::*;
+
+    #[test]
+    fn either_display_change_precedes_done_in_the_same_pump() {
+        for receive in [controller_proc, procedure] {
+            // SAFETY: Neither message uses the window handle or carries a pointer.
+            unsafe {
+                receive(HWND::default(), WM_DISPLAYCHANGE, WPARAM(0), LPARAM(0));
+                procedure(HWND::default(), WM_KEYDOWN, WPARAM(VK_RETURN.0.into()), LPARAM(1));
+            }
+            let mut events = pump();
+            assert!(matches!(events.pop_front(), Some(Event::Align(Key(VK_ESCAPE, _)))));
+            assert!(matches!(events.pop_front(), Some(Event::Layout)));
+            assert!(matches!(events.pop_front(), Some(Event::Align(Key(VK_RETURN, _)))));
+        }
+    }
+
+    #[test]
+    fn held_keys_switch_nothing_back_and_forth_during_alignment() {
+        for key in [VK_RETURN, VK_R, VK_T, VK_V, VK_LEFT, VK_PRIOR, VK_NEXT, VK_ADD] {
+            // SAFETY: The key handler only reads the key and flags, with no window or pointers.
+            unsafe {
+                procedure(HWND::default(), WM_KEYDOWN, WPARAM(key.0.into()), LPARAM(1 | (1 << 30)));
+            }
+            let mut events = pump();
+            if matches!(key, VK_RETURN | VK_R | VK_T | VK_V) {
+                assert!(events.is_empty());
+            } else {
+                assert!(matches!(events.pop_front(), Some(Event::Align(Key(k, _))) if k == key));
+            }
         }
     }
 }

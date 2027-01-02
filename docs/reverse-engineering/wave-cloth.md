@@ -7,7 +7,7 @@ lattice ([wave-surface.md](wave-surface.md)).
 
 Two facts to get right first:
 
-- **The cloth supplies the fine ripple. The lattice supplies the travelling wave**, the slow bob and most of the length.
+- **The cloth supplies the fine ripple. The lattice supplies the traveling wave**, the slow bob and most of the length.
 - **Neither clock jumps visibly.** The cloth clock returns to 0 after 10 units, but the lattice then crossfades from
   the old clock to the new one over 201 frames.
 
@@ -57,7 +57,7 @@ enough: the net folds back on itself for more than a minute.
 1. Copy current to previous.
 2. `t = t + h`. If `t > 10`, set `t = 0` and start a lattice crossfade (see below).
 3. For each strand `s`, for each point `p` (positions do not change in this loop, velocities do):
-   1. if `p > 0`: spring to the neighbour `p − 1`;
+   1. if `p > 0`: spring to the neighbor `p − 1`;
    2. if `p > 1`: stiff spring to `p − 2`;
    3. if `s > 0`: spring to the same point of strand `s − 1`;
    4. if `s > 1`: stiff spring to strand `s − 2`;
@@ -86,7 +86,7 @@ V[anchored end]   = 0
 ```
 
 `END X` is stored but no code reads it. After a clock wrap the phase catches up from about 10 to 0 within roughly a
-second, so the anchored ends race backwards along their curve. They only move inside a box of `END Y` × `END Z`.
+second, so the anchored ends race backward along their curve. They only move inside a box of `END Y` × `END Z`.
 
 ### Noise
 
@@ -155,7 +155,7 @@ Then `0x47b1c` repeats the border points to 11 × 7 × 7 (indices −1 to 9, −
 `G(k, c) = exp(−k · (u − c)²)`:
 
 ```text
-gain(u)     = 0.24 · (1 + tanh(u − 1/2))                     larger towards the free end
+gain(u)     = 0.24 · (1 + tanh(u − 1/2))                     larger toward the free end
 swell(T)    = (3 + sin 2T) · exp(−T/10000)
 travel(u,T) = gain(u) · swell(T) · sin(7.85u − 2.5T − 1.25)
 
@@ -222,7 +222,7 @@ the net still moved normally for 600 steps, but its velocities no longer died do
 | Setting | Effect | Advice |
 | --- | --- | --- |
 | speed | multiply `dt` before the accumulator | **Best way to change the speed.** The shape stays the same. Allow as many steps per frame as the speed needs. |
-| `TIMESTEP` | speed of both clocks, but also pull and effective stiffness | The presets stay well below 8. From 8 upwards the net gets longer (free end 5.5, at 32 already 6.6). |
+| `TIMESTEP` | speed of both clocks, but also pull and effective stiffness | The presets stay well below 8. From 8 upward the net gets longer (free end 5.5, at 32 already 6.6). |
 | `PERTURBATION` | roughness of the ripple | 0 to 0.3 changes little within 10 s. At 1 the net trembles. |
 | `DAMPING` | how long ripples live | Very small in most presets. From 0.01 the cloth is calm and only the lattice moves. |
 | `LENGTH`, `TENSION` | size and stiffness | Not useful for users. They fold or shorten the net (`TENSION` 4: free end 3.8, `LENGTH` 0.2: 1.9). |

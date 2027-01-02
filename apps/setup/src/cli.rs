@@ -5,7 +5,7 @@ use std::{
 
 pub const HELP: &str = r"Crosswave setup
 
-crosswave-setup.exe [options]
+crosswave-<version>-windows-setup.exe [options]
 uninstall.exe [options]
 
 --uninstall    Remove Crosswave (automatic for uninstall.exe)
@@ -26,7 +26,7 @@ uninstall.exe [options]
 
 Exit codes
 0   Success
-1   Cancelled
+1   Canceled
 2   Invalid arguments
 3   Unsupported PC or missing application files
 4   Missing or unusable PS3 update or wave data

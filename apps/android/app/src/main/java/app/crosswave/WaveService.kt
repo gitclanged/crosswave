@@ -15,30 +15,26 @@ class WaveService : WallpaperService() {
     // FileObserver uses one inotify watch per directory in the process. A
     // second independent watch could displace the home engine during preview.
     private val main = Handler(Looper.getMainLooper())
-    private val visible = mutableSetOf<Player>()
+    private val engines = mutableSetOf<Wave>()
     private val files by lazy {
         object : FileObserver(store, MOVED_TO or CLOSE_WRITE) {
             override fun onEvent(event: Int, path: String?) {
                 if (path == PACK || path == CONFIG) {
-                    main.post { visible.forEach { it.reload(path == PACK) } }
+                    main.post { engines.forEach { it.changed(path == PACK) } }
                 }
             }
         }
-    }
-
-    private fun watch(player: Player, enabled: Boolean) {
-        if (enabled) {
-            if (visible.add(player) && visible.size == 1) files.startWatching()
-        } else if (visible.remove(player) && visible.isEmpty()) files.stopWatching()
     }
 
     override fun onCreateEngine(): Engine = Wave()
 
     private inner class Wave : Engine() {
         private lateinit var player: Player
-        private var colours = WallpaperColors(Color.valueOf(SKY), Color.valueOf(SEA), null)
+        /** Nothing until it is known. Android keeps the colours that come first for a while, even if better ones follow. */
+        private var colours: WallpaperColors? = null
         private var surface: SurfaceHolder? = null
         private val state = WallpaperState()
+        private val renew = Runnable { if (!state.running) refresh() }
 
         override fun onCreate(holder: SurfaceHolder) {
             super.onCreate(holder)
@@ -46,36 +42,47 @@ class WaveService : WallpaperService() {
             setOffsetNotificationsEnabled(false)
             if (Build.VERSION.SDK_INT >= 34) state.retarget(wallpaperFlags)
             val context = if (Build.VERSION.SDK_INT >= 30) displayContext ?: this@WaveService else this@WaveService
-            player = Player(context, isPreview) { upper, lower ->
-                val next = WallpaperColors(Color.valueOf(upper), Color.valueOf(lower), null)
-                if (colours != next) {
-                    colours = next
+            player = Player(context, hint = isPreview, inApp = false) { upper, lower ->
+                val old = colours
+                if (old == null || differs(old.primaryColor.toArgb(), upper) ||
+                    differs((old.secondaryColor ?: old.primaryColor).toArgb(), lower)) {
+                    val (top, bottom) = Color.valueOf(upper) to Color.valueOf(lower)
+                    colours = if (Build.VERSION.SDK_INT >= 31) WallpaperColors(top, bottom, null, hints(upper, lower))
+                        else WallpaperColors(top, bottom, null)
                     notifyColorsChanged()
                 }
             }
+            // While nothing changes, this costs nothing.
+            if (engines.add(this) && engines.size == 1) files.startWatching()
         }
 
-        override fun onComputeColors(): WallpaperColors = colours
+        override fun onComputeColors(): WallpaperColors? = colours
+
+        fun changed(pack: Boolean) {
+            if (state.running) return player.reload(pack)
+            // On the way back to the home screen, Android first shows the last picture. That should not be the one from before.
+            // Draw it once after the last of several changes.
+            if (pack) player.hide()
+            main.removeCallbacks(renew)
+            main.postDelayed(renew, 300)
+        }
 
         override fun onVisibilityChanged(visible: Boolean) {
             state.visibility(visible)
-            watch(player, visible && surface != null)
+            main.removeCallbacks(renew)
             if (visible) surface?.let(player::show) else player.hide()
         }
 
         override fun onWallpaperFlagsChanged(which: Int) {
             if (Build.VERSION.SDK_INT >= 34 && state.retarget(which)) {
-                notifyColorsChanged()
+                if (colours != null) notifyColorsChanged()
                 if (state.running) refresh()
             }
         }
 
         override fun onCommand(action: String?, x: Int, y: Int, z: Int, extras: Bundle?, resultRequested: Boolean): Bundle? {
             when (state.command(action)) {
-                WallpaperState.Request.STOP -> {
-                    watch(player, false)
-                    player.hide()
-                }
+                WallpaperState.Request.STOP -> player.hide()
                 WallpaperState.Request.POST_FRAME -> refresh()
                 WallpaperState.Request.IGNORE -> Unit
             }
@@ -84,25 +91,22 @@ class WaveService : WallpaperService() {
 
         private fun refresh() {
             val holder = surface ?: return
-            watch(player, state.running)
             player.show(holder, animate = state.running, redraw = true)
         }
 
         override fun onSurfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
             surface = holder
-            watch(player, state.running)
             if (state.running) player.show(holder)
         }
 
         override fun onSurfaceRedrawNeeded(holder: SurfaceHolder) {
             surface = holder
-            watch(player, state.running)
             player.show(holder, animate = state.running, redraw = true, wait = true)
         }
 
         override fun onSurfaceDestroyed(holder: SurfaceHolder) {
             surface = null
-            watch(player, false)
+            main.removeCallbacks(renew)
             player.hide(wait = true)
         }
 
@@ -110,7 +114,8 @@ class WaveService : WallpaperService() {
         override fun onZoomChanged(zoom: Float) = Unit
 
         override fun onDestroy() {
-            watch(player, false)
+            main.removeCallbacks(renew)
+            if (engines.remove(this) && engines.isEmpty()) files.stopWatching()
             player.close()
             super.onDestroy()
         }

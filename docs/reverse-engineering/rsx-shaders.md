@@ -8,7 +8,7 @@ dump output and all translated programs outside version control.
 
 Parse one exact file with `CgProgram::parse(bytes)`. The program owns its data.
 Accessors expose the kind, control fields, parameters, native words, uniform
-bindings, colour mask and samplers. Pass it to `translate(&program, target, &opts)`
+bindings, color mask and samplers. Pass it to `translate(&program, target, &opts)`
 with `Target::Hlsl` or `Target::GlslEs300`. The returned source contains
 declarations and a callable function. Supply a unique, non-reserved identifier
 in `Options::name`. The default is `rsx_main`.
@@ -22,10 +22,10 @@ in `Options::name`. The default is `rsx_main`.
   equivalent. Inputs are indexed by the hardware attribute number. The raw
   output slots are `hpos`, `col0`, `col1`, `bcol0`, `bcol1`, `fog`, `psz`,
   then `tex0` through `tex8`. Slot 6 also supplies `tex9`. The caller chooses
-  front/back colours, clip conversion, interpolation and point-size policy.
+  front/back colors, clip conversion, interpolation and point-size policy.
   The function leaves clip position unchanged.
 * Allocate one vector per `Uniform` in `wave_u`, using the returned zero-based
-  index. Copy the first `components` lanes starting at x. Initialise any
+  index. Copy the first `components` lanes starting at x. Initialize any
   padding, and apply defaults in the host if needed. Matrix rows have separate
   bindings such as `_LightPack[2]`. Matrix parents and unused declarations
   remain in `parameters()`. HLSL uses the selected constant-buffer slot
@@ -50,9 +50,9 @@ or `exact` for the default. Metadata goes to stderr and generated text to stdout
 ### Precision and output selection
 
 `Options::default()` uses `Precision::Exact` so existing shader wrappers keep
-their fields, samplers and binary16 storage behaviour. `interp::run` always
+their fields, samplers and binary16 storage behavior. `interp::run` always
 evaluates the original instructions with exact storage and all outputs. It
-honours the division policy and branch bits in either mode.
+honors the division policy and branch bits in either mode.
 
 For a pass that needs just clip position and two texture coordinates, use
 
@@ -70,7 +70,7 @@ combined with `outputs::DEPTH`. A nonempty mask selects the returned fields in
 either mode. A requested unwritten field reads as zero. With no explicit mask,
 Fast returns the VP fields written by the program (including both names for
 slot 6) or the declared fragment exports. `Translated::outputs` gives the actual
-field mask. `Translated::colour_mask` is restricted to selected live colours.
+field mask. `Translated::colour_mask` is restricted to selected live colors.
 Include HPOS explicitly if the vertex wrapper consumes it. Empty masks and
 bits outside the stage's field range are errors.
 
@@ -80,7 +80,7 @@ at the chosen slot and GLSL declares `uniform vec4 NAME_u[N]`. Skip uniforms
 that the GLSL linker reports inactive. Read sampler bindings from the
 translation when using a filter.
 
-Fast keeps the live H and R values in separate float vectors. The backwards
+Fast keeps the live H and R values in separate float vectors. The backward
 pass tracks the two kinds of reads separately at each physical halfword.
 Unconditional definitions end demand only on the written halves. Predicated
 writes keep both possibilities alive. Both pipes see the pre-instruction
@@ -101,7 +101,7 @@ limits, saturation and the zero-divisor policy. Two exceptions matter here.
   256 compared components. The largest difference was 0.703125. With the
   correction all 256 matched. The float formula assumes finite inputs in
   half range. SM5's direct half conversion truncates on the tested path.
-* With `Division::Zero`, Fast guards colours of programs losing a half store
+* With `Division::Zero`, Fast guards colors of programs losing a half store
   or half range limit, replacing non-finite components with zero before
   blending. This includes the line, controller and particle fragments. Pure
   float programs, raw H/R reinterpretation and `Division::Native` keep their
@@ -137,7 +137,7 @@ The offsets need not be sorted. For example, the two `_Thinness` sites in
 VP constants use resource 2178. The observed internal constants use variability
 4103 and their own defaults. Ordinary matrix and vector bindings are compacted
 without changing the original Cg register recorded on the parameter.
-Texture resources start at 2048 and colour outputs at 2757.
+Texture resources start at 2048 and color outputs at 2757.
 
 The control block starts with a 16-byte slot count. FP includes constant slots
 in that count. VP continues with instruction slot, register count, input mask,
@@ -176,14 +176,14 @@ Word 2 bits 28–30 select the output scale. Codes 1, 2 and 3 multiply by 2,
 4 and 8. Codes 5, 6 and 7 divide by 2, 4 and 8. Code 0 preserves the value.
 This matters for the displacement amplitudes in `ffd_shader1.fpo`. FP
 precision limits and saturation are applied after scale. The fixed12 range is
-modelled as −2 through 2 − 1/1024. Rounding of intermediate fixed arithmetic
+modeled as −2 through 2 − 1/1024. Rounding of intermediate fixed arithmetic
 has not been measured.
 
 R and H share physical bits. H0.xy occupy the low and high halves of R0.x,
 H0.zw occupy R0.y, and H1 occupies R0.zw. Partial stores must retain all
 untouched bits. In Exact, unsigned storage avoids losing a low half when the combined
 word would be a floating-point subnormal. H writes round to nearest with ties
-to even. The HLSL helper implements this explicitly. The FP colour export
+to even. The HLSL helper implements this explicitly. The FP color export
 sequence is R0, R2, R3, R4 or H0, H4, H6, H8. A depth write uses R1.z.
 
 VP word 1 holds vector and scalar opcodes at bits 22–26 and 27–31, a shared
@@ -199,7 +199,7 @@ fallthrough edges and a 16-entry return stack. Empty return exits. The reference
 machine reports fuel or stack exhaustion, while generated functions stop and
 return the current outputs. The fuel limit is 65,536 steps.
 
-## Behaviour and evidence
+## Behavior and evidence
 
 The private set had 47 FP and 11 VP files, 714 parameters and 221 patch
 entries. The 1,903 FP slots contained 1,325 instructions and 578 constants.
@@ -271,17 +271,17 @@ or battery measurements on an integrated GPU.
 
 The selected column requests HPOS plus TEX0 and TEX1 for `lines1.vpo`,
 HPOS plus TEX0, TEX2 and TEX3 for `LinesController.vpo`, and drops TEX2
-from `particles_second.vpo`. It requests only colour 0 in `DoubleGaussian.fpo`.
+from `particles_second.vpo`. It requests only color 0 in `DoubleGaussian.fpo`.
 These are example wrapper choices. Other rows keep the full live interface.
 
 ### Interpreter comparisons
 
 Both modes ran on D3D11 WARP at feature level 11_0. The readback wrappers
 were compiled at O3, with IEEE strictness additionally enabled for Exact.
-The harness compares RGBA32F points for each declared colour or the 16
+The harness compares RGBA32F points for each declared color or the 16
 physical vertex slots against `interp::run`. Each file used 32 deterministic
 random cases in [0.05, 0.95) and 32 scene-scale cases. Scene inputs include
-3840×2160 pixel centres, positions and normals, projected coordinates,
+3840×2160 pixel centers, positions and normals, projected coordinates,
 camera matrices, particle bounds, blur offsets, stripe spacing in [16, 256)
 and thinness alternating between one and [0.7, 0.98). These ranges are
 procedural approximations. Textures use one mip, point filtering and clamp
@@ -313,8 +313,8 @@ values were compared separately in both modes.
 An additional Fast test drove all inputs and uniforms to each of zero, −1,
 maximum float, NaN, and both infinities. All 36 draws across the line,
 controller, controller variant and three particle fragments returned finite
-colours. Separate tests exercise the division policy before a texture lookup,
-check exact raw payloads across partial writes, and compare eight MRT colours
+colors. Separate tests exercise the division policy before a texture lookup,
+check exact raw payloads across partial writes, and compare eight MRT colors
 and 52 physical vertex slots in isolation. Edge WebGL2 linked 182 wrappers across
 the two precision modes.
 
@@ -431,6 +431,6 @@ the physical encoding of instructions absent from the binaries. In particular
 the control-flow offsets, texture level operands, vertex fetch and branch
 fields, precise operation rounding and exceptional values remain hardware
 assumptions. The interpreter cannot evaluate screen derivatives without
-neighbouring invocations. Indexed FP interpolants, uncommon bump/gamma
+neighboring invocations. Indexed FP interpolants, uncommon bump/gamma
 instructions and VP push/pop are unsupported. No capture or image comparison,
 mip filtering comparison, or GLSL numerical readback is part of this test.

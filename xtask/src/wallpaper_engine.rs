@@ -1,18 +1,19 @@
-//! Builds the Wallpaper Engine web wallpaper.
+//! Builds the page for Wallpaper Engine, and the wallpaper for this PC.
 //!
-//! The result contains the asset pack, and with it Sony's data. It is for the PC it was made on.
+//! The page has nothing of Sony's, so the programs carry it. The wallpaper has the asset pack in it, locked for the
+//! folder where it was made.
 
+use std::env;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
-use crosswave_assets::Assets;
+use crosswave_core::{presets::Presets, settings::Settings};
+use crosswave_export::Page;
 
-use crate::{Result, cargo, default_pack, project_json, root, run as run_command, target_dir};
+use crate::{Result, default_pack, private_paths, root, run as run_command, target_dir};
 
 const TARGET: &str = "wasm32-unknown-unknown";
-/// Where Steam installs Wallpaper Engine unless the user chose another library.
-const MY_PROJECTS: &str = r"Steam\steamapps\common\wallpaper_engine\projects\myprojects";
 
 pub fn run(options: &[&str]) -> Result {
     let (mut pack, mut install) = (default_pack(), false);
@@ -24,89 +25,41 @@ pub fn run(options: &[&str]) -> Result {
             other => return Err(format!("unknown option {other}").into()),
         }
     }
-    let pack = std::path::absolute(pack)?;
-    let assets = fs::read(&pack).map_err(|e| format!("{}: {e}. Run `cargo xtask pack` first.", pack.display()))?;
-    Assets::from_bytes(&assets)?;
-
-    cargo(&["build", "--release", "-p", "crosswave-web", "--target", TARGET])?;
-    let module = fs::read(target_dir().join(TARGET).join("release").join("crosswave_web.wasm"))?;
-
-    let out = root().join("dist").join("wallpaper-engine");
-    fs::create_dir_all(&out)?;
-    for file in ["index.html", "crosswave.js"] {
-        fs::copy(root().join("wallpaper-engine").join(file), out.join(file))?;
-    }
-    fs::write(out.join("project.json"), project_json::generate())?;
-    let data = format!("const CROSSWAVE = {{ module: '{}', pack: '{}' }};\n", base64(&module), base64(&assets));
-    fs::write(out.join("data.js"), data)?;
-    preview(&out, &pack)?;
-    println!("{}", out.display());
-
-    if install {
-        let target = my_projects()?.join("crosswave");
-        fs::create_dir_all(&target)?;
-        let project = target.join("project.json");
-        if project.exists() {
-            let merged = project_json::merge(&fs::read_to_string(&project)?, &project_json::generate())
-                .ok_or_else(|| format!("{} is not a project of Wallpaper Engine.", project.display()))?;
-            fs::write(&project, merged)?;
-        } else {
-            fs::copy(out.join("project.json"), &project)?;
-        }
-        for file in ["index.html", "crosswave.js", "data.js"] {
-            fs::copy(out.join(file), target.join(file))?;
-        }
-        // The user may have chosen another picture.
-        if !target.join("preview.png").exists() {
-            fs::copy(out.join("preview.png"), target.join("preview.png"))?;
-        }
-        println!("{}", target.display());
-    }
+    let pack = fs::read(&pack).map_err(|e| format!("{}: {e}. Run `cargo xtask pack` first.", pack.display()))?;
+    crosswave_assets::Assets::from_bytes(&pack)?;
+    let (page, look, presets) = (build()?, Settings::default(), Presets::default());
+    let folder = if install {
+        let engine = crosswave_export::engines().into_iter().next().ok_or("Wallpaper Engine was not found.")?;
+        crosswave_export::export(&page, &engine, &pack, &look, &presets)
+            .map_err(|problem| format!("{} {}", problem.message, problem.details))?
+    } else {
+        crosswave_export::write_dist(&page, &root(), &pack, &look, &presets)
+            .map_err(|problem| format!("{} {}", problem.message, problem.details))?
+    };
+    println!("{}", folder.display());
     Ok(())
 }
 
-/// Lets the desktop app draw the picture that Wallpaper Engine's library shows.
-fn preview(out: &Path, pack: &Path) -> Result {
-    let look = ["--size", "512x512", "--at", "5", "--set", "month=6", "--set", "time_of_day=day"];
-    run_command(
-        Command::new("cargo")
-            .args(["run", "--release", "-p", "crosswave-wallpaper", "--", "--screenshot"])
-            .arg(out.join("preview.png"))
-            .args(look)
-            .env("CROSSWAVE_PACK", pack),
-    )
+/// Puts the page into one compressed file, whose path the programs take as `CROSSWAVE_PAGE`.
+pub fn page() -> Result<PathBuf> {
+    let page = build()?.pack()?;
+    let path = target_dir().join("wallpaper-engine.page");
+    fs::write(&path, &page)?;
+    println!("{}: {} bytes", path.display(), page.len());
+    Ok(path)
 }
 
-fn my_projects() -> Result<PathBuf> {
-    let roots = ["ProgramFiles(x86)", "ProgramFiles"].into_iter().filter_map(std::env::var_os);
-    roots.map(|root| PathBuf::from(root).join(MY_PROJECTS)).find(|path| path.is_dir()).ok_or_else(|| {
-        "Wallpaper Engine was not found. Copy dist/wallpaper-engine into its `projects/myprojects`.".into()
+fn build() -> Result<Page> {
+    let mut command = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+    command.args(["build", "--release", "--locked", "-p", "crosswave-web", "--target", TARGET]);
+    command.env("CARGO_ENCODED_RUSTFLAGS", private_paths().trim_start_matches('\x1f'));
+    // The programs carry the module, so its size counts. What runs for every image has a level of its own in Cargo.toml.
+    command.env("CARGO_PROFILE_RELEASE_OPT_LEVEL", "z");
+    run_command(&mut command)?;
+    let source = |file: &str| fs::read(root().join("wallpaper-engine").join(file));
+    Ok(Page {
+        document: source("index.html")?,
+        script: source("crosswave.js")?,
+        module: fs::read(target_dir().join(TARGET).join("release").join("crosswave_web.wasm"))?,
     })
-}
-
-fn base64(data: &[u8]) -> String {
-    const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
-    for chunk in data.chunks(3) {
-        let bits = chunk.iter().fold(0, |bits, byte| bits << 8 | u32::from(*byte)) << (8 * (3 - chunk.len()));
-        for i in 0..4 {
-            let digit = if i <= chunk.len() { DIGITS[(bits >> (18 - 6 * i)) as usize & 63] } else { b'=' };
-            out.push(digit.into());
-        }
-    }
-    out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn base64_matches_the_standard() {
-        // Test vectors from RFC 4648.
-        for (text, want) in [("", ""), ("f", "Zg=="), ("fo", "Zm8="), ("foo", "Zm9v"), ("foob", "Zm9vYg==")] {
-            assert_eq!(base64(text.as_bytes()), want);
-        }
-        assert_eq!(base64(&[0xfb, 0xff, 0xfe]), "+//+");
-    }
 }

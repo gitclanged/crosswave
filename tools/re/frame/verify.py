@@ -74,7 +74,7 @@ def main():
         want = ask(exe, asked)
         colour = max(abs(a[k] - b[k]) for a, b in zip(got, want) for k in range(3))
         alpha = max(abs(a[3] - b[3]) for a, b in zip(got, want))
-        print(f"composite, {name}: {len(got)} cases, colour {colour * 255:.4f}, strength {alpha * 255:.4f}")
+        print(f"composite, {name}: {len(got)} cases, color {colour * 255:.4f}, strength {alpha * 255:.4f}")
 
     day = settings["day"]
     source = load("glutils/GlareSourcePre.fpo")
@@ -90,7 +90,7 @@ def main():
     gaussian = load("glutils/Gaussian.fpo")
     halves = ask(exe, [("kernel", day[channel]) for channel in "RGB"])
     uniforms = {f"_Weights{i}": tuple(h[i] if i < len(h) else 0.0 for h in halves) + (0.0,) for i in range(8)}
-    print("kernels, centre first:", [[round(v, 6) for v in h] for h in halves])
+    print("kernels, center first:", [[round(v, 6) for v in h] for h in halves])
     worst = 0.0
     for _ in range(max(1, cases // 10)):
         strip = [[rng.random() for _ in range(3)] for _ in range(15)]

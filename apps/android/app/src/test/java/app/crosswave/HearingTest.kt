@@ -62,6 +62,21 @@ class HearingTest {
         assertNull(hearing.next(now))
     }
 
+    @Test fun theSoundAfterTheLastPlayerMayBeACall() {
+        hearing.players(true, now)
+        run(1_000) { Heard.SOUND }
+        assertTrue(hearing.listens(now))
+        hearing.players(false, now)
+        // Whoever listens now must go on asking whether somebody calls.
+        val last = now + Hearing.LINGER - 1
+        assertTrue(hearing.listens(last) && hearing.watches(false, last))
+        assertFalse(hearing.listens(last + 1) || hearing.watches(false, last + 1))
+        hearing.hush()
+        assertFalse(hearing.listens(now))
+        // The call itself plays, and somebody has to notice when it ends. Without it, this may sleep.
+        assertTrue(hearing.watches(true, now) && !hearing.watches(false, now))
+    }
+
     @Test fun aLateThreadDoesNotCatchUp() {
         hearing.players(true, now)
         hearing.opened(21, now)

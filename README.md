@@ -4,45 +4,51 @@ The PlayStation 3 menu background as a desktop wallpaper for Windows, on x64 and
 
 ![A translucent ribbon of light with small sparkles, across a dark blue and turquoise background](docs/images/wave.png)
 
-Crosswave does not play a video or imitate the look by eye. It reads the colours, textures and shaders from a PS3 update
+Crosswave does not play a video or imitate the look by eye. It reads the colors, textures and shaders from a PS3 update
 file that you provide, and runs the same wave and sparkle simulation as the console. Two comparisons with pictures of real
 consoles are described in [frame-pipeline.md](docs/reverse-engineering/frame-pipeline.md#comparison-with-a-console).
 
 - **Small.** A program of less than 2 MB without a runtime or a browser. It stops drawing when a window covers the desktop,
   and frees everything while you play a game.
-- **Faithful.** The colour follows the month and the time of day, as on the console.
-- **Adjustable.** Colours, speed, height, thickness, glow, and the number, size, spread and speed of the sparkles.
+- **Faithful.** The color follows the month and the time of day, as on the console.
+- **Adjustable.** Colors, speed, height, thickness, twist, glow, and the number, size, spread and speed of the sparkles.
 - **Musical.** If you like, it becomes a visualizer for what your PC plays. The wave turns into the sound, leaves light
-  behind, spins and throws off ribbons and sparkles, and an automatic mode directs all of it to suit the song.
-- **Any display.** Full resolution and the display's own frame rate, with an optional limit. Each display can have its own
-  rotation, size and brightness.
+  behind, spins and throws off ribbons and sparkles, with colors from the music or the album art, and an automatic mode
+  directs all of it to suit the song.
+- **Any display.** Full resolution and the display's own frame rate, with an optional limit. Stretch one picture across
+  your displays, fill vertical screens, or give each display its own settings.
 
 ## Install
 
 You need Windows 10 or 11 and the PS3 system software file `PS3UPDAT.PUP` (about 200 MB), which
 [PlayStation offers for download](https://www.playstation.com/en-us/support/hardware/ps3/system-software/).
 
-1. Download `crosswave-setup-<version>.exe` from the [latest release](../../releases/latest) and run it. It needs no
-   administrator rights and picks the right program for your PC.
+1. Download `crosswave-<version>-windows-setup.exe` from the [latest release](../../releases/latest) and run it. It needs
+   no administrator rights and picks the right program for your PC.
 2. Choose your `PS3UPDAT.PUP` when setup asks for it. Setup checks the file and takes out the wallpaper's parts. The file
    is not changed, copied or uploaded.
 3. Right-click the Crosswave icon in the notification area to open the settings, pause or exit.
 
-To use Crosswave without setup, run `crosswave-<version>-x64.exe` or `-arm64.exe`. It asks for the update file itself.
+For [Wallpaper Engine](#wallpaper-engine), there is `crosswave-<version>-wallpaper-engine-setup.exe`. It doesn't install the
+app.
+
+To use Crosswave without setup, run `crosswave-<version>-windows-portable-x64.exe` on most PCs, or the file that ends in
+`portable-arm64.exe` on Arm PCs. It asks for the update file itself.
 
 The programs are not signed, so Windows SmartScreen may warn about them. [SECURITY.md](SECURITY.md#releases) says how to
 check a download. The [user guide](docs/user-guide.md) covers settings, silent installation and problems.
 
 ## Build
 
-Install [rustup](https://rustup.rs) and the Visual Studio C++ build tools with the x64, x86 and Arm64 compilers. Then:
+Install [rustup](https://rustup.rs) and the Visual Studio C++ build tools with the x64, x86 and Arm64 compilers and a
+Windows SDK. Then:
 
 ```powershell
 cargo xtask check                                  # format, lints, tests
 cargo xtask pack path\to\PS3UPDAT.PUP              # wallpaper data for development
 $env:CROSSWAVE_PACK = "target\wave.cwpack"
 cargo run -p crosswave-wallpaper -- --window 1280x720
-cargo xtask dist                                   # the setup program
+cargo xtask dist                                   # the programs of a release
 ```
 
 [CONTRIBUTING.md](CONTRIBUTING.md) has the details, and [docs/architecture.md](docs/architecture.md) explains how the parts
@@ -50,14 +56,17 @@ fit together.
 
 ## Wallpaper Engine
 
-`cargo xtask wallpaper-engine --pack target/wave.cwpack --install` builds the same wallpaper for Wallpaper Engine, with
-all settings in its panel. The result contains data from your firmware file. **Keep it for yourself and do not upload it
-to the Workshop.**
+The same wave also runs in Wallpaper Engine. You can adjust its look in the panel. Export it from the app under
+*Settings > General > Wallpaper Engine*, or run `crosswave-<version>-wallpaper-engine-setup.exe` if you don't use the app.
+The wave follows music a little less closely there, and one picture across displays isn't available.
+
+The result contains data from your update file and only works in its original folder. **Do not share it or upload it to
+the Workshop.** The [user guide](docs/user-guide.md#wallpaper-engine) has the details.
 
 ## Android
 
-There is also an Android live wallpaper for developers to build. It has not been tried on a phone yet and is not part of the
-releases. See [Crosswave for Android](docs/android.md).
+There is also an Android live wallpaper for developers to build. It is a preview that has run on one phone so far, and it is not
+part of the releases. See [Crosswave for Android](docs/android.md).
 
 ## Legal
 

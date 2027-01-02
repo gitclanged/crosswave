@@ -70,7 +70,7 @@ quad. Pass 7 draws with the same quad onto the inverted screen. Nothing in betwe
 texture state or texture coordinate differs between an inverted and a normal screen, only viewports and scissors
 (**run**). Row r of the screen therefore lights row H − 1 − r. This does not depend on how the display shows its buffer.
 It is probably an oversight by the authors. The wave lies near the middle and the glare is soft, so it is easy to miss.
-Crosswave copies it for the original look only. With the user's own brighter colours it would look like a ghost.
+Crosswave copies it for the original look only. With the user's own brighter colors it would look like a ghost.
 
 ## Wave target
 
@@ -83,19 +83,19 @@ The composite reads this target with the chip's 3 × 3 convolution filter and a 
 
 ## Composite and tone curve
 
-For each colour channel, with D the wave's light (at most 0.53125 after the split described in
+For each color channel, with D the wave's light (at most 0.53125 after the split described in
 [render-inputs.md](render-inputs.md#wave-draw)), and u, v from the lower left corner:
 
 ```text
-light = D · mix(colour 3, colour 4, u)  +  picture · mix(colour 2, colour 1, v)
+light = D · mix(color 3, color 4, u)  +  picture · mix(color 2, color 1, v)
 e     = max(0, light − 1/16) · 128/127 · EXPOSURE
 T     = e · (1 + e / WHITE²) / (1 + e)
 ```
 
-Colours 1 to 4 already contain the tint. Colour 1 is at the top, 2 at the bottom, 3 left, 4 right.
+Colors 1 to 4 already contain the tint. Color 1 is at the top, 2 at the bottom, 3 left, 4 right.
 
 The offset of 1/16 comes from the table read: the shader looks up texel coordinate `8 · light`, and the first texel's
-centre is at 0.5. Where one channel is below 1/16 and another is not, the read partly leaves the table. What the chip
+center is at 0.5. Where one channel is below 1/16 and another is not, the read partly leaves the table. What the chip
 returns there is **inferred** to fade to black, which would dim the other channel a little.
 
 **Strength for the glare**, in alpha: with `peak` the largest channel of T before clipping,
@@ -105,14 +105,14 @@ strength = max(peak, 1) · (peak − GLARE THRESH) / 8          cut to 0…1, st
 ```
 
 The table for this is indexed by blue on one axis and the larger of red and green on the other. Between texels this
-gives greys a little more than the formula. With `a = 8 · light(blue)` and `b = 8 · max(light(red), light(green))`, taken
-relative to texel centres, both in the same cell i, and fractions f and g:
+gives grays a little more than the formula. With `a = 8 · light(blue)` and `b = 8 · max(light(red), light(green))`, taken
+relative to texel centers, both in the same cell i, and fractions f and g:
 
 ```text
 extra = (S[i+1] − S[i]) · min(f, g) · (1 − max(f, g))
 ```
 
-The grey test picture loses up to 8.9 steps of glare without this term. Saturated colours do not need it.
+The gray test picture loses up to 8.9 steps of glare without this term. Saturated colors do not need it.
 
 **Dither**: a new 32 × 32 picture of random steps 0 to 7 each frame, the same for red, green and blue, 0 for alpha. The
 composite adds `noise/8` of a step before rounding.
@@ -125,7 +125,7 @@ the screen to 128 × 64 in two reads with 16× anisotropic filtering, close to a
 **Levels, run.** Six levels, each a 2 × 2 average of the one before. `TEX SIZE` and `TEX MAX MIP` are read from the file
 but have no effect (`0x25c0c`). The glare therefore has the same size relative to the picture at every resolution.
 
-**Blur, run.** On each level, first along rows, then along columns, with one radius σ per colour (`R`, `G`, `B RADIUS`):
+**Blur, run.** On each level, first along rows, then along columns, with one radius σ per color (`R`, `G`, `B RADIUS`):
 
 ```text
 n      = trunc(3σ) − 1                                       texels on each side, at most 7
@@ -141,7 +141,7 @@ weight[i] = GLARE LEVEL² · POW^i / (POW^0 + … + POW^5)
 The level really enters twice. With the presets that Crosswave uses, each level weighs roughly half as much as the one
 before it, so most of the glare is narrow.
 
-**Edges.** All glare textures use the clamp mode that mixes with a border colour, and the border is black (**run**). That
+**Edges.** All glare textures use the clamp mode that mixes with a border color, and the border is black (**run**). That
 this darkens the glare near the edges of the picture is **inferred**.
 
 **Addition, run.**
@@ -178,7 +178,7 @@ Crosswave draws this frame, except that step 2 reads the wave at its own size.
 Nothing is read back from the screen. To copy the dark edges with ordinary edge clamping, multiply each enlarged or
 blurred read by `min(1, s·W + 0.5, (1 − s)·W + 0.5)` per axis, with W the level's size.
 
-Differences from the unquantised console frame for a synthetic picture at 2880 × 1800, in steps:
+Differences from the unquantized console frame for a synthetic picture at 2880 × 1800, in steps:
 
 | Change | Day: rms | 99 % below | largest |
 | --- | ---: | ---: | ---: |
@@ -194,7 +194,7 @@ Differences from the unquantised console frame for a synthetic picture at 2880 �
 | **glare the right way up** | **16.5** | **44.4** | **49.5** |
 | no glare | 16.7 | 53.5 | 58.6 |
 
-For the night preset the frame above has 0.21 rms, for the grey picture 0.16. How much the turned glare matters depends
+For the night preset the frame above has 0.21 rms, for the gray picture 0.16. How much the turned glare matters depends
 on how different the upper and the lower half are. In the test picture one half is much brighter.
 
 ## Corrections to what others wrote
@@ -211,7 +211,7 @@ Two more things are easy to get wrong:
 
 - `GLARE LEVEL` counts squared, and the glare's size does not follow the settings that seem to control it.
 - [render-inputs.md](render-inputs.md#exposure-tables) says that direct formulas differ by less than 0.1 %. That holds for
-  the table's entries. A shader also needs the offset of 1/16 and, for greys, the extra term.
+  the table's entries. A shader also needs the offset of 1/16 and, for grays, the extra term.
 
 ## Evidence
 
@@ -227,9 +227,9 @@ All three read the presets' settings from it. Keep the trace outside the reposit
 
 | Check | Cases | Largest difference in steps |
 | --- | ---: | --- |
-| composite, day and night | 3,886 | 0.20 in colour, 0.06 in strength |
+| composite, day and night | 3,886 | 0.20 in color, 0.06 in strength |
 | glare source | 2,000 | 0.0001 |
-| blur, three colours | 200 | 0.16 (the chip's half floats) |
+| blur, three colors | 200 | 0.16 (the chip's half floats) |
 | sum of the levels, final addition | 2,000 | 0.0000 |
 | tone tables in emulated memory against the formula | 2 × 16,129 texels | 9e−4 relative |
 | noise values in emulated memory | 1,024 | 0…7, alpha 0 |
@@ -251,6 +251,6 @@ of 16 × 9 medians and compared with Crosswave's picture for the same month by d
 | first row of the month picture at the bottom | 0.96 / 0.95 / 0.91 |
 | first row at the top | −0.21 / 0.14 / −0.05 |
 
-Both pictures have video levels (16 to 235). With that converted, the average of each colour in March differs by at most
+Both pictures have video levels (16 to 235). With that converted, the average of each color in March differs by at most
 three steps. Leaving out the offset of 1/16 in the tone curve brightens everything by about 17 steps or more. The pictures themselves are not in this
 repository.

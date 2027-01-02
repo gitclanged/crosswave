@@ -55,6 +55,8 @@ pub struct Wave {
     shape: Shape,
     /// The last step but one, and the last.
     steps: [Step; 2],
+    /// The interpolation fraction alone loses the long, slow movements of the ribbon.
+    elapsed_steps: u64,
     /// Time since the last step but one, in steps.
     pending: f32,
 }
@@ -63,7 +65,7 @@ impl Wave {
     pub fn new(line: &Line, shape: Shape) -> Self {
         let cloth = Cloth::new(line);
         let step = Step::new(&cloth, line, shape);
-        Self { cloth, shape, steps: [step.clone(), step], pending: 0.0 }
+        Self { cloth, shape, steps: [step.clone(), step], elapsed_steps: 0, pending: 0.0 }
     }
 
     /// Moves on by `seconds` of console time.
@@ -71,6 +73,7 @@ impl Wave {
         self.pending = (self.pending + seconds * STEP_RATE).min(MAX_STEPS);
         while self.pending > 1.0 {
             self.pending -= 1.0;
+            self.elapsed_steps += 1;
             self.cloth.step(line);
             // Nobody sees the steps before the last two.
             if self.pending <= 2.0 {
@@ -86,6 +89,11 @@ impl Wave {
             self.shape = shape;
             self.steps.iter_mut().for_each(|step| step.bend(line, shape));
         }
+    }
+
+    /// Seconds on the cloth's clock, including the fraction between steps.
+    pub fn elapsed(&self) -> f64 {
+        (self.elapsed_steps as f64 + f64::from(self.pending)) / f64::from(STEP_RATE)
     }
 
     /// The control net now.
@@ -155,6 +163,18 @@ mod tests {
         }
         let (least, most) = (moves.iter().copied().fold(f32::MAX, f32::min), moves.iter().copied().fold(0.0, f32::max));
         assert!(least > 0.0 && most < 2.0 * least, "{least} to {most}");
+    }
+
+    #[test]
+    fn the_cloth_clock_includes_partial_steps_and_stops_with_the_cloth() {
+        let mut wave = Wave::new(&LINE, PLAIN);
+        for step in 1..=50 {
+            wave.advance(&LINE, 1. / 240.);
+            assert!((wave.elapsed() - f64::from(step) / 240.).abs() < 1e-8);
+        }
+        let paused = wave.elapsed();
+        wave.advance(&LINE, 0.);
+        assert_eq!(wave.elapsed(), paused);
     }
 
     #[test]

@@ -6,7 +6,7 @@ void shade() {
     // Work between the tone curve of the picture and its inverse, as for a custom gradient.
     vec4 tone = fu[MUSIC_COLOURS];
     vec3 exposed = max(color.xyz - 0.0625, 0.0) * (128.0 / 127.0) * tone.x;
-    vec3 shown = music_colour(exposed * (1.0 + exposed * tone.y) / (1.0 + exposed), v0.xy);
+    vec3 shown = music_colour(exposed * (1.0 + exposed * tone.y) / (1.0 + exposed), v0.wy);
     vec3 dark = 1.0 - shown;
     vec3 turned = (sqrt(dark * dark + 4.0 * tone.y * shown) - dark) / (2.0 * tone.y);
     // The wave still sees light below the first entry of the curve. Leave that black level alone in silence.

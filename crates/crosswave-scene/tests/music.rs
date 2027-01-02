@@ -493,11 +493,20 @@ fn sparkles_grow_scatter_and_hurry_with_the_music_and_calm_down_after_it() {
 
 #[test]
 fn a_whole_show_is_bounded_and_ends() {
+    check_show(640, 360, Settings::default());
+}
+
+#[test]
+fn extra_ribbons_twist_independently_and_rejoin_the_wave_on_a_phone() {
+    check_show(1080, 2376, Settings { wave_twist: 1., tall_fill: 1., ..Settings::default() });
+}
+
+fn check_show(width: u32, height: u32, settings: Settings) {
     let Some((_, mut scene)) = pair() else { return };
-    let settings = Settings { music_enabled: true, music_strength: 2., sparkle_speed: 0., ..Settings::default() };
+    let settings = Settings { music_enabled: true, music_strength: 2., sparkle_speed: 0., ..settings };
     assert_eq!(settings.music_mode, 0);
     scene.set_settings(&settings);
-    let view = View { output: 0, width: 640, height: 360, settings: &settings };
+    let view = View { output: 0, width, height, settings: &settings };
     let mut analyser = Analyser::default();
     let mut most = 0;
     let mut last = 0;
@@ -520,7 +529,21 @@ fn a_whole_show_is_bounded_and_ends() {
         let frame = scene.frame(&view);
         assert!(frame.passes.iter().flat_map(|p| &p.uniforms).flatten().all(|v| v.is_finite()));
         assert!(frame.uploads.iter().flat_map(|u| &u.data).flatten().all(|v| v.is_finite()));
-        last = frame.passes.iter().filter(|p| matches!(p.draw, Draw::Grid { .. })).count();
+        let mut grids = frame.passes.iter().filter(|p| matches!(p.draw, Draw::Grid { .. }));
+        last = grids.clone().count();
+        if settings.wave_twist > 0. && last > 1 {
+            // Each ribbon needs the wave's exact phases where it rejoins, and a separate offset where it is free.
+            let mut rolls = Vec::new();
+            let wave = grids.next().unwrap();
+            assert_eq!(own_of(&scene, wave, 39)[0], 1.);
+            assert_eq!(own_of(&scene, wave, 36)[3], 0.);
+            for extra in grids {
+                assert_eq!(own_of(&scene, extra, 40), own_of(&scene, wave, 40));
+                let roll = own_of(&scene, extra, 36)[3];
+                assert!(roll != 0. && !rolls.contains(&roll));
+                rolls.push(roll);
+            }
+        }
         most = most.max(last);
     }
     // The wave and the extra ribbons, and then the wave alone as if nothing had been.
@@ -588,7 +611,7 @@ fn a_change_of_settings_keeps_the_light_behind_the_wave() {
         scene.advance(1. / 60., LocalTime::new(2027, 6, 1, 12.));
         let frame = scene.frame(&view);
         let pass = frame.passes.iter().find(|p| scene.programs()[p.program].name == "afterglow").unwrap();
-        pass.uniforms.iter().map(|v| v[1]).fold(0., f32::max)
+        pass.uniforms[pass.uniforms.len() - 5][1]
     };
     keeps(&mut scenes.1);
     let usual = keeps(&mut scenes.1);
@@ -596,6 +619,31 @@ fn a_change_of_settings_keeps_the_light_behind_the_wave() {
     scenes.1.keep_outputs(1);
     scenes.1.set_settings(&settings);
     assert!(usual > 0.9 && (keeps(&mut scenes.1) - usual).abs() < 0.05);
+}
+
+/// "Fill tall screens" gives the wave more or fewer rows while somebody moves its slider. The light keeps its size.
+#[test]
+fn the_light_stays_while_only_the_detail_of_the_wave_changes() {
+    let Some(mut scenes) = pair() else { return };
+    let settings = Settings { music_enabled: true, ..Settings::default() };
+    scenes.1.set_settings(&settings);
+    listen(&mut scenes, &mut Analyser::default(), &settings, 200, 0.5);
+    let mut keeps = |settings: &Settings, (width, height)| {
+        scenes.1.set_settings(settings);
+        scenes.1.advance(1. / 60., LocalTime::new(2027, 6, 1, 12.));
+        let view = View { output: 0, width, height, settings };
+        let frame = scenes.1.frame(&view);
+        let pass = frame.passes.iter().find(|p| scenes.1.programs()[p.program].name == "afterglow").unwrap();
+        (view.drawn_sizes(), pass.uniforms[pass.uniforms.len() - 5][1])
+    };
+    keeps(&settings, (1080, 2400));
+    let (before, usual) = keeps(&settings, (1080, 2400));
+    let (after, moved) = keeps(&Settings { tall_fill: 0.05, ..settings.clone() }, (1080, 2400));
+    assert!(before[0] != after[0] && before[1] == after[1]);
+    assert!(usual > 0.9 && (moved - usual).abs() < 0.05, "{usual} {moved}");
+    // A display that turns around needs new textures for it, and they begin dark.
+    let turned = keeps(&settings, (2400, 1080)).1;
+    assert_eq!(turned, 0.);
 }
 
 /// Where each sparkle appears at the moment, along the screen.
@@ -855,4 +903,73 @@ fn sparkles_that_are_switched_off_in_a_song_do_not_keep_the_picture_busy() {
     listen(&mut scenes, &mut analyser, &settings, 60, 0.5);
     listen(&mut scenes, &mut analyser, &settings, 700, 0.);
     assert!(scenes.1.is_calm());
+}
+
+/// Everything but the sparkles, which live for some time after the music that has thrown them.
+fn without_sparkles(scene: &Scene, mut frame: Frame) -> Frame {
+    let dust = scene.textures().iter().position(|t| t.name == "dust").unwrap();
+    frame.uploads.retain(|upload| upload.texture != dust);
+    frame.passes.retain(|pass| !matches!(pass.draw, Draw::Quads { .. }));
+    frame
+}
+
+#[test]
+fn nothing_of_a_song_is_left_in_a_picture_that_was_hidden_for_long() {
+    for music_mode in [0, 13, MUSIC_MANUAL] {
+        let Some(mut scenes) = pair() else { return };
+        // At 0 the colours of Auto come from the director alone.
+        for music_colors in [1., 0.] {
+            let settings = Settings { music_enabled: true, music_mode, music_colors, ..Settings::default() };
+            scenes.1.set_settings(&settings);
+            let mut analyser = Analyser::default();
+            listen(&mut scenes, &mut analyser, &settings, 600, 0.5);
+            let shown =
+                |scene: &mut Scene| scene.frame(&View { output: 0, width: 1280, height: 720, settings: &settings });
+            shown(&mut scenes.1);
+            assert!(!scenes.1.is_calm() && scenes.1.has_light(0));
+
+            // A glance at another picture does not end the song, and one still image does not move it on.
+            scenes.1.wake(0.5);
+            assert!(!scenes.1.is_calm() && scenes.1.has_light(0));
+
+            scenes.1.set_music(Levels::default());
+            scenes.1.wake(3600.);
+            scenes.1.advance(0., LocalTime::new(2027, 6, 1, 12.));
+            let hidden = shown(&mut scenes.1);
+            assert!(scenes.1.is_calm() && !scenes.1.has_light(0));
+            scenes.0.forget_textures();
+            let plain = image(&mut scenes.0, 0.);
+            identical(&without_sparkles(&scenes.0, plain), &without_sparkles(&scenes.1, hidden));
+        }
+    }
+}
+
+#[test]
+fn colours_of_the_user_stay_through_every_song() {
+    for (music_mode, color_mode) in [(0, 0), (0, 1), (13, 1), (MUSIC_MANUAL, 0)] {
+        let Some((mut plain, mut music)) = pair() else { return };
+        let off = Settings { color_mode, hue_shift: 30., ..Settings::default() };
+        let own = Settings { music_enabled: true, music_mode, music_color_source: 2, ..off.clone() };
+        plain.set_settings(&off);
+        music.set_settings(&own);
+        // Nobody has asked for this one.
+        music.set_cover(crosswave_core::cover::extract(&[200, 30, 90, 255], 1, 1));
+        let mut analyser = Analyser::default();
+        let mut reacts = false;
+        for i in 0..1200 {
+            // One beat each half second, and a break.
+            let level = if i % 30 < 4 && i % 600 < 480 { 0.7 } else { 0.1 };
+            analyser.spectrum(&[level; 128], 1. / 30.);
+            let levels = analyser.follow(1. / 30., &own);
+            music.set_sound(levels, &analyser);
+            let draw = |scene: &mut Scene, settings: &Settings| {
+                scene.advance(1. / 30., LocalTime::new(2027, 6, 1, 12.));
+                scene.frame(&View { output: 0, width: 640, height: 360, settings })
+            };
+            let (a, b) = (draw(&mut plain, &off), draw(&mut music, &own));
+            assert!(a.passes[0] == b.passes[0], "{music_mode} {i}");
+            reacts |= a.uploads[0] != b.uploads[0];
+        }
+        assert!(reacts);
+    }
 }

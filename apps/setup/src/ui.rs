@@ -1,5 +1,5 @@
 //! The setup wizard. The work happens on a second thread, which only sends values back.
-use crate::{Failure, Result, install::Plan};
+use crate::{Failure, Report, Result, firmware::Source};
 use crosswave_scene::import;
 use crosswave_ui::{
     Event, Id, Kind, Look, Options, Rect, Style, Tone, Ui, View, Window, copy, files, glyph, run as run_windows,
@@ -32,15 +32,23 @@ const BACK: Id = 3;
 const BROWSE: Id = 4;
 const WEB: Id = 5;
 const KEEP: Id = 6;
-const STARTUP: Id = 7;
-const LAUNCH: Id = 8;
-const REMOVE: Id = 9;
-const COPY: Id = 10;
+const COPY: Id = 7;
+/// The first number for the controls of a product.
+pub const OWN: Id = 20;
 
 const MARGIN: f32 = 32.;
 
+fn size(text_scale: f32) -> (f32, f32) {
+    let extra = text_scale - 1.;
+    (600. + 240. * extra, 376. + 240. * extra)
+}
+
+fn button_height(ui: &Ui) -> f32 {
+    (ui.canvas.line(Style::Body) + 8.).max(32.)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Page {
+pub enum Page {
     Welcome,
     Firmware,
     Options,
@@ -50,9 +58,111 @@ enum Page {
     Failed,
 }
 
+/// What one of the programs is for. The way through the wizard is the same.
+pub trait Product: Clone + Send + 'static {
+    /// The title of the window.
+    const WINDOW: &str;
+
+    fn source(&mut self) -> &mut Source;
+
+    /// Whether the program takes something away. It then starts with [`Page::Confirm`].
+    fn removes(&self) -> bool;
+
+    fn back_from_removal(&mut self) {}
+
+    /// Whether the work can begin.
+    fn ready(&self) -> bool {
+        true
+    }
+
+    fn title(&self, page: Page) -> &'static str;
+
+    /// Adds what is on a page below its title. The choice of an update file, the progress and a failure are the same for
+    /// all.
+    fn page(&self, page: Page, sheet: &mut Sheet);
+
+    /// A control of the product was pressed. It may lead to another page.
+    fn press(&mut self, window: &Window, id: Id) -> Option<Page>;
+
+    /// Goes with a failure to whoever helps.
+    fn details(&self) -> String;
+
+    /// Does the work, on a thread of its own.
+    fn run(&self, report: &mut Report) -> Result<Option<PathBuf>>;
+
+    fn finished(&mut self, _folder: Option<PathBuf>) {}
+}
+
+/// The part of a page below its title. Everything goes below what is there already.
+pub struct Sheet<'a, 'b> {
+    ui: &'a mut Ui<'b>,
+    y: f32,
+}
+
+impl Sheet<'_, '_> {
+    fn width(&self) -> f32 {
+        self.ui.width - MARGIN * 2.
+    }
+
+    pub fn space(&mut self, height: f32) {
+        self.y += height;
+    }
+
+    pub fn say(&mut self, text: &str) {
+        let place = Rect::new(MARGIN, self.y, self.width(), 0.);
+        self.y += self.ui.text(place, text, Style::Body, Tone::Primary) + 16.;
+    }
+
+    /// A card with two lines of text, the second in the given tone, and perhaps a button at its end.
+    pub fn card(&mut self, icon: char, lines: (&str, &str), tone: Tone, button: Option<(Id, &str)>) {
+        let ui = &mut *self.ui;
+        let (x, w) = (MARGIN, ui.width - MARGIN * 2.);
+        let control = button.map_or(0., |(_, label)| ui.button_width(label));
+        let room = w - 58. - 16. - if control > 0. { control + 24. } else { 0. };
+        let one = ui.canvas.measure(lines.0, Style::Body, Some(room)).1;
+        let two = if lines.1.is_empty() { 0. } else { ui.canvas.measure(lines.1, Style::Caption, Some(room)).1 };
+        let card = Rect::new(x, self.y, w, (one + two + 32.).max(68.));
+        ui.add(0, card, Kind::Card, "");
+        ui.icon(Rect::new(x + 18., self.y, 20., card.h), icon, 20.);
+        let top = self.y + (card.h - one - two) / 2.;
+        ui.text(Rect::new(x + 58., top, room, 0.), lines.0, Style::Body, Tone::Primary);
+        if !lines.1.is_empty() {
+            ui.text(Rect::new(x + 58., top + one, room, 0.), lines.1, Style::Caption, tone);
+        }
+        if let Some((id, label)) = button {
+            let h = button_height(ui);
+            let place = Rect::new(card.right() - 16. - control, card.y + (card.h - h) / 2., control, h);
+            ui.add(id, place, Kind::Button { look: Look::Standard, glyph: None }, label);
+        }
+        self.y += card.h + 12.;
+    }
+
+    pub fn check(&mut self, id: Id, label: &str, on: bool) {
+        let width = self.ui.canvas.measure(label, Style::Body, None).0 + 28. + 8.;
+        let h = button_height(self.ui);
+        self.ui.add(id, Rect::new(MARGIN, self.y, width, h), Kind::Check { on }, label);
+        self.y += h + 4.;
+    }
+
+    pub fn button(&mut self, id: Id, label: &str) {
+        self.control(id, label, Look::Standard, MARGIN);
+    }
+
+    pub fn link(&mut self, id: Id, label: &str) {
+        // Its text starts where the other text does.
+        self.control(id, label, Look::Link, MARGIN - 12.);
+    }
+
+    fn control(&mut self, id: Id, label: &str, look: Look, x: f32) {
+        let place = Rect::new(x, self.y, self.ui.button_width(label), button_height(self.ui));
+        self.ui.add(id, place, Kind::Button { look, glyph: None }, label);
+        self.y += place.h + 4.;
+    }
+}
+
 enum News {
     Progress(u8, &'static str),
-    Finished(Result<()>),
+    Finished(Result<Option<PathBuf>>),
 }
 
 struct Work {
@@ -73,9 +183,10 @@ impl Drop for Work {
     }
 }
 
-struct Wizard {
-    plan: Plan,
+struct Wizard<P> {
+    plan: P,
     page: Page,
+    first: Page,
     /// What is in the chosen update file, or why it cannot be used.
     found: std::result::Result<String, String>,
     failure: Option<Failure>,
@@ -85,26 +196,18 @@ struct Wizard {
     exit: Rc<Cell<u8>>,
 }
 
-pub fn run(plan: Plan) -> Result<u8> {
+pub fn run<P: Product>(plan: P) -> Result<u8> {
     // SAFETY: The caller has set up a single-threaded apartment that outlives the window.
     let taskbar = unsafe { CoCreateInstance::<_, ITaskbarList3>(&TaskbarList, None, CLSCTX_INPROC_SERVER) }
         .ok()
         // SAFETY: A new object of this thread.
         .filter(|t| unsafe { t.HrInit() }.is_ok());
-    let exit = Rc::new(Cell::new(1));
-    let mut wizard = Wizard {
-        page: if plan.options.uninstall { Page::Confirm } else { Page::Welcome },
-        plan,
-        found: Err(String::new()),
-        failure: None,
-        copied: None,
-        work: None,
-        taskbar,
-        exit: exit.clone(),
-    };
+    let mut wizard = Wizard::new(plan);
+    wizard.taskbar = taskbar;
+    let exit = wizard.exit.clone();
     wizard.inspect();
     let window = Window::open(
-        &Options { title: "Crosswave setup", size: (600., 376.), min: None, files: true },
+        &Options { title: P::WINDOW, size: size(crosswave_ui::Theme::read().text_scale), min: None, files: true },
         Box::new(wizard),
     )?;
     window.show();
@@ -112,14 +215,33 @@ pub fn run(plan: Plan) -> Result<u8> {
     Ok(exit.get())
 }
 
-impl Wizard {
+impl<P: Product> Wizard<P> {
+    fn new(plan: P) -> Self {
+        let first = if plan.removes() { Page::Confirm } else { Page::Welcome };
+        Self {
+            page: first,
+            first,
+            plan,
+            found: Err(String::new()),
+            failure: None,
+            copied: None,
+            work: None,
+            taskbar: None,
+            exit: Rc::new(Cell::new(1)),
+        }
+    }
+
     /// Whether the person can go on.
-    fn valid(&self) -> bool {
-        self.page != Page::Firmware || self.plan.keep || self.found.is_ok()
+    fn valid(&mut self) -> bool {
+        match self.page {
+            Page::Firmware => self.plan.source().keep || self.found.is_ok(),
+            Page::Welcome | Page::Options | Page::Confirm => self.plan.ready(),
+            _ => true,
+        }
     }
 
     fn inspect(&mut self) {
-        self.found = match &self.plan.options.pup {
+        self.found = match &self.plan.source().pup {
             Some(path) => import::inspect(path)
                 .map(|version| format!("PS3 system software {version}"))
                 .map_err(|problem| problem.message.to_owned()),
@@ -128,10 +250,12 @@ impl Wizard {
     }
 
     fn choose(&mut self, path: PathBuf) {
-        self.plan.options.pup = Some(path);
-        self.plan.keep = false;
+        let source = self.plan.source();
+        (source.pup, source.keep, source.chosen) = (Some(path), false, true);
         self.inspect();
-        self.page = Page::Firmware;
+        if self.plan.ready() {
+            self.page = Page::Firmware;
+        }
     }
 
     fn start(&mut self, window: HWND) -> Result<()> {
@@ -171,22 +295,7 @@ impl Wizard {
         window.close();
     }
 
-    fn title(&self) -> &'static str {
-        match (self.page, self.plan.options.uninstall) {
-            (Page::Welcome, _) => "Welcome to Crosswave",
-            (Page::Firmware, _) => "Choose your PS3 update file",
-            (Page::Options, _) => "Choose how Crosswave starts",
-            (Page::Confirm, _) => "Remove Crosswave?",
-            (Page::Progress, false) => "Installing Crosswave",
-            (Page::Progress, true) => "Removing Crosswave",
-            (Page::Done, false) => "Crosswave is ready",
-            (Page::Done, true) => "Crosswave was removed",
-            (Page::Failed, false) => "Crosswave couldn’t be installed",
-            (Page::Failed, true) => "Crosswave couldn’t be removed",
-        }
-    }
-
-    fn footer(&self, ui: &mut Ui) {
+    fn footer(&mut self, ui: &mut Ui) {
         let next = match self.page {
             Page::Welcome | Page::Firmware => "Next",
             Page::Options => "Install",
@@ -196,14 +305,16 @@ impl Wizard {
             Page::Failed => "Close",
         };
         let ended = matches!(self.page, Page::Done | Page::Failed);
-        let mut place = Rect::new(ui.width - MARGIN - 104., ui.height - 24. - 32., 104., 32.);
+        let w = ui.button_width(next).max(ui.button_width("Cancel")).max(104.);
+        let h = button_height(ui);
+        let mut place = Rect::new(ui.width - MARGIN - w, ui.height - 24. - h, w, h);
         let standard = Kind::Button { look: Look::Standard, glyph: None };
         // Added from left to right, which is the order of the Tab key.
         if !ended {
-            place = place.offset(-112., 0.);
+            place = place.offset(-w - 8., 0.);
         }
-        if matches!(self.page, Page::Firmware | Page::Options) {
-            ui.add(BACK, place.offset(-112., 0.), standard.clone(), "Back");
+        if self.page != self.first && matches!(self.page, Page::Firmware | Page::Options | Page::Confirm) {
+            ui.add(BACK, place.offset(-w - 8., 0.), standard.clone(), "Back");
         }
         if !next.is_empty() {
             let look = if self.page == Page::Failed { Look::Standard } else { Look::Accent };
@@ -211,138 +322,95 @@ impl Wizard {
         }
         if !ended {
             let cancelling = self.work.as_ref().is_some_and(|w| w.cancel.load(Ordering::Relaxed));
-            ui.add(CANCEL, place.offset(112., 0.), standard, "Cancel").enabled = !cancelling;
+            ui.add(CANCEL, place.offset(w + 8., 0.), standard, "Cancel").enabled = !cancelling;
         }
-    }
-
-    /// A card with two lines of text. Returns the place for a control at its end.
-    fn card(ui: &mut Ui, y: &mut f32, icon: char, lines: (&str, &str), tone: Tone, control: f32) -> Rect {
-        let (x, w) = (MARGIN, ui.width - MARGIN * 2.);
-        let room = w - 58. - 16. - if control > 0. { control + 24. } else { 0. };
-        let one = ui.canvas.measure(lines.0, Style::Body, Some(room)).1;
-        let two = if lines.1.is_empty() { 0. } else { ui.canvas.measure(lines.1, Style::Caption, Some(room)).1 };
-        let card = Rect::new(x, *y, w, (one + two + 32.).max(68.));
-        ui.add(0, card, Kind::Card, "");
-        ui.icon(Rect::new(x + 18., *y, 20., card.h), icon, 20.);
-        let top = *y + (card.h - one - two) / 2.;
-        ui.text(Rect::new(x + 58., top, room, 0.), lines.0, Style::Body, Tone::Primary);
-        if !lines.1.is_empty() {
-            ui.text(Rect::new(x + 58., top + one, room, 0.), lines.1, Style::Caption, tone);
-        }
-        *y += card.h + 12.;
-        Rect::new(card.right() - 16. - control, card.y + (card.h - 32.) / 2., control, 32.)
-    }
-
-    fn check(ui: &mut Ui, y: &mut f32, id: Id, label: &str, on: bool) {
-        let width = ui.canvas.measure(label, Style::Body, None).0 + 28. + 8.;
-        ui.add(id, Rect::new(MARGIN, *y, width, 32.), Kind::Check { on }, label);
-        *y += 36.;
     }
 }
 
-impl View for Wizard {
+#[cfg(test)]
+pub fn layout(plan: impl Product, page: Page, scale: f32) -> Vec<crosswave_ui::Node> {
+    let mut wizard = Wizard::new(plan);
+    wizard.page = page;
+    Ui::layout(&mut wizard, size(scale), scale).unwrap()
+}
+
+#[cfg(test)]
+pub fn back_from_remove(plan: impl Product, remove: Id) {
+    let mut wizard = Wizard::new(plan.clone());
+    let options = Options { title: "", size: size(1.), min: None, files: false };
+    let window = Window::open(&options, Box::new(Wizard::new(plan))).unwrap();
+    wizard.event(&window, remove, Event::Click);
+    assert_eq!(wizard.page, Page::Confirm);
+    let controls = Ui::layout(&mut wizard, size(1.), 1.).unwrap();
+    assert!(controls.iter().any(|n| n.id == BACK));
+    wizard.event(&window, BACK, Event::Click);
+    assert_eq!(wizard.page, Page::Welcome);
+    assert!(!wizard.plan.removes() && wizard.plan.ready());
+    assert!(wizard.plan.source().chosen && !wizard.plan.source().known);
+}
+
+impl<P: Product> View for Wizard<P> {
     fn build(&mut self, ui: &mut Ui) {
         let w = ui.width - MARGIN * 2.;
-        let mut y = 28.;
-        y += ui.heading(Rect::new(MARGIN, y, w, 0.), self.title(), Style::Title) + 12.;
-        let say = |ui: &mut Ui, y: &mut f32, text: &str| {
-            *y += ui.text(Rect::new(MARGIN, *y, w, 0.), text, Style::Body, Tone::Primary) + 16.;
-        };
-        let folder = self.plan.dir.display().to_string();
+        // A small work area or a long path can still need more space than the window has.
+        ui.scroll(Rect::new(0., 0., ui.width, ui.height - button_height(ui) - 36.), self.page as u32);
+        let title = ui.heading(Rect::new(MARGIN, 28., w, 0.), self.plan.title(self.page), Style::Title);
+        let mut sheet = Sheet { ui, y: 28. + title + 12. };
+        self.plan.page(self.page, &mut sheet);
         match self.page {
-            Page::Welcome => {
-                say(ui, &mut y, "Crosswave brings the flowing PS3 menu background to your Windows desktop.");
-                let hint = if self.plan.keep {
-                    "You can keep the wave data that is already on this PC."
-                } else {
-                    "You need your PS3 update file to get started. You can download it from Sony for free."
-                };
-                say(ui, &mut y, hint);
-            }
             Page::Firmware => {
-                let text = "Crosswave contains no Sony files. It makes the wave from the PS3UPDAT.PUP file on this PC.";
-                say(ui, &mut y, text);
-                let name = self.plan.options.pup.as_deref().and_then(|p| p.file_name());
-                let name = name.map(|n| n.to_string_lossy().into_owned());
-                let (lines, tone) = match (&self.found, name) {
-                    _ if self.plan.keep => (("Using the wave data on this PC".to_owned(), ""), Tone::Secondary),
-                    (Ok(text), Some(name)) => ((name, text.as_str()), Tone::Secondary),
-                    (Err(text), Some(name)) => ((name, text.as_str()), Tone::Critical),
-                    _ => (("Drop PS3UPDAT.PUP here or browse for it".to_owned(), ""), Tone::Secondary),
+                sheet.say("Crosswave contains no Sony files. It makes the wave from the PS3UPDAT.PUP file on this PC.");
+                let source = self.plan.source();
+                let name = source.pup.as_deref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy());
+                let (lines, tone) = match (&self.found, &name) {
+                    _ if source.keep => (("Using the wave data on this PC", ""), Tone::Secondary),
+                    (Ok(text), Some(name)) => ((&**name, text.as_str()), Tone::Secondary),
+                    (Err(text), Some(name)) => ((&**name, text.as_str()), Tone::Critical),
+                    _ => (("Drop PS3UPDAT.PUP here or browse for it", ""), Tone::Secondary),
                 };
-                let width = ui.button_width("Browse");
-                let place = Self::card(ui, &mut y, glyph::OPEN_FILE, (&lines.0, lines.1), tone, width);
-                ui.add(BROWSE, place, Kind::Button { look: Look::Standard, glyph: None }, "Browse");
-                if self.plan.known().is_some() {
-                    Self::check(ui, &mut y, KEEP, "Keep the wave data that is already on this PC", self.plan.keep);
+                sheet.card(glyph::OPEN_FILE, lines, tone, Some((BROWSE, "Browse")));
+                if source.known {
+                    sheet.check(KEEP, "Keep the wave data that is already on this PC", source.keep);
                 }
-                let label = "Open Sony’s download page";
-                let place = Rect::new(MARGIN - 12., y, ui.button_width(label), 32.);
-                ui.add(WEB, place, Kind::Button { look: Look::Link, glyph: None }, label);
-            }
-            Page::Options => {
-                Self::check(ui, &mut y, STARTUP, "Start with Windows", self.plan.startup);
-                Self::check(ui, &mut y, LAUNCH, "Start Crosswave now", self.plan.options.launch);
-                y += 12.;
-                Self::card(ui, &mut y, glyph::FOLDER, ("Install location", &folder), Tone::Secondary, 0.);
-            }
-            Page::Confirm => {
-                say(ui, &mut y, "Setup closes Crosswave and removes the program and its wave data.");
-                Self::card(ui, &mut y, glyph::FOLDER, ("Install location", &folder), Tone::Secondary, 0.);
-                Self::check(
-                    ui,
-                    &mut y,
-                    REMOVE,
-                    "Also remove my settings and presets",
-                    self.plan.options.remove_settings,
-                );
+                sheet.link(WEB, "Open Sony’s download page");
             }
             Page::Progress => {
                 if let Some(work) = &self.work {
                     let label = if work.cancel.load(Ordering::Relaxed) {
-                        "Cancelling".to_owned()
+                        "Canceling".to_owned()
                     } else {
                         format!("{}   {} %", work.label, work.percent)
                     };
-                    say(ui, &mut y, &label);
+                    sheet.say(&label);
                     let share = Some(f32::from(work.percent) / 100.);
-                    ui.add(0, Rect::new(MARGIN, y - 4., w, 4.), Kind::Progress { fraction: share }, "Progress");
+                    let place = Rect::new(MARGIN, sheet.y - 4., w, 4.);
+                    sheet.ui.add(0, place, Kind::Progress { fraction: share }, "Progress");
                 }
-            }
-            Page::Done => {
-                let text = match (self.plan.options.uninstall, self.plan.options.remove_settings) {
-                    (true, true) => "Setup removed Crosswave, your settings and your presets.",
-                    (true, false) => {
-                        "Your settings and presets are still on this PC for the next time you install Crosswave."
-                    }
-                    _ => {
-                        "You can open Crosswave from the Start menu. Right-click its icon in the notification area to \
-                         change the wave."
-                    }
-                };
-                say(ui, &mut y, text);
             }
             Page::Failed => {
                 let text = self.failure.as_ref().map_or("", |f| f.message.as_str());
+                let (ui, y) = (&mut *sheet.ui, sheet.y);
                 let height = ui.canvas.measure(text, Style::Body, Some(w - 44. - 16.)).1;
                 ui.add(0, Rect::new(MARGIN, y, w, height + 28.), Kind::Notice { tone: Tone::Critical }, "");
                 ui.text(Rect::new(MARGIN + 44., y + 14., w - 60., 0.), text, Style::Body, Tone::Primary);
-                y += height + 44.;
                 let label = match self.copied {
                     None => "Copy details",
                     Some(true) => "Copied",
                     Some(false) => "Try again",
                 };
-                let place = Rect::new(MARGIN, y, ui.button_width("Copy details"), 32.);
+                let place = Rect::new(MARGIN, y + height + 44., ui.button_width("Copy details"), button_height(ui));
                 ui.add(COPY, place, Kind::Button { look: Look::Standard, glyph: None }, label);
+                sheet.y = place.bottom() + 4.;
             }
+            _ => {}
         }
+        sheet.ui.end_scroll(sheet.y);
         self.footer(ui);
-        ui.page(self.page as u32);
         // Removing something must not be one careless press of Enter away.
+        let valid = self.valid();
         ui.focus(match self.page {
             Page::Progress | Page::Confirm => CANCEL,
-            Page::Firmware if !self.valid() => BROWSE,
+            Page::Firmware if !valid => BROWSE,
             _ => NEXT,
         });
     }
@@ -370,7 +438,10 @@ impl View for Wizard {
                 Page::Progress => {}
                 Page::Done | Page::Failed => window.close(),
             },
-            (BACK, Event::Click) => {
+            (BACK, Event::Click) if self.page != self.first => {
+                if self.page == Page::Confirm {
+                    self.plan.back_from_removal();
+                }
                 self.page = if self.page == Page::Options { Page::Firmware } else { Page::Welcome };
             }
             (BROWSE, Event::Click) => {
@@ -385,15 +456,20 @@ impl View for Wizard {
                     self.found = Err(format!("Open this page in your browser: {}", import::DOWNLOAD_PAGE));
                 }
             }
-            (KEEP, Event::Click) => self.plan.keep = !self.plan.keep,
-            (STARTUP, Event::Click) => self.plan.startup = !self.plan.startup,
-            (LAUNCH, Event::Click) => self.plan.options.launch = !self.plan.options.launch,
-            (REMOVE, Event::Click) => self.plan.options.remove_settings = !self.plan.options.remove_settings,
+            (KEEP, Event::Click) => {
+                let source = self.plan.source();
+                source.keep = !source.keep;
+            }
             (COPY, Event::Click) => {
                 if let Some(error) = &self.failure {
-                    let (folder, code) = (self.plan.dir.display(), error.code);
-                    let text = format!("{}\r\nFolder: {folder}\r\nExit code: {code}", error.description());
+                    let (own, code) = (self.plan.details(), error.code);
+                    let text = format!("{}\r\n{own}\r\nExit code: {code}", error.description());
                     self.copied = Some(copy(window.hwnd(), &text));
+                }
+            }
+            (id, Event::Click) if id >= OWN => {
+                if let Some(page) = self.plan.press(window, id) {
+                    self.page = page;
                 }
             }
             _ => {}
@@ -419,7 +495,8 @@ impl View for Wizard {
                         let _ = unsafe { taskbar.SetProgressState(window.hwnd(), TBPF_NOPROGRESS) };
                     }
                     match result {
-                        Ok(()) => {
+                        Ok(folder) => {
+                            self.plan.finished(folder);
                             self.exit.set(0);
                             self.page = Page::Done;
                         }

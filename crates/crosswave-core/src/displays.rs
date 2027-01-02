@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use crate::settings::{PER_DISPLAY, SetError, Settings, music_key};
+use crate::settings::{PER_DISPLAY, SetError, Settings, alignment_key, music_key};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Display {
@@ -46,6 +46,25 @@ impl Display {
         self.changes.remove(key);
     }
 
+    pub fn follow_picture(&mut self) {
+        self.changes.retain(|key, _| alignment_key(key));
+    }
+
+    pub fn has_own_picture(&self) -> bool {
+        self.changes.keys().any(|key| !alignment_key(key))
+    }
+
+    /// Only the full-screen editor changes the calibration, independently of picture overrides.
+    pub fn align(&mut self, settings: &Settings) {
+        for &key in PER_DISPLAY.iter().filter(|key| alignment_key(key)) {
+            if settings.get(key) == Settings::DEFAULT.get(key) {
+                self.follow(key);
+            } else if let Some(value) = settings.get(key) {
+                self.changes.insert(key, value);
+            }
+        }
+    }
+
     /// Copy the preset on this display, keeping only differences from the shared values.
     pub fn adopt_preset(&mut self, shared: &Settings) {
         let mut own = self.apply(shared);
@@ -80,7 +99,17 @@ impl Display {
 
 /// The settings for the display `id`, which may never have been seen before.
 pub fn settings_for(displays: &[Display], id: &str, shared: &Settings) -> Settings {
-    displays.iter().find(|d| d.id == id).map_or_else(|| shared.clone(), |d| d.apply(shared))
+    let mut settings = shared.clone();
+    if !shared.seamless
+        && let Some(display) = displays.iter().find(|d| d.id == id)
+    {
+        for (key, value) in &display.changes {
+            if !alignment_key(key) {
+                let _ = settings.set(key, value);
+            }
+        }
+    }
+    settings
 }
 
 /// The settings for a simulation that several displays draw: the shared ones, with enough sparkles for every display.
@@ -148,7 +177,8 @@ pub fn to_text(shared: &Settings, displays: &[Display]) -> String {
     let mut out = shared.to_text();
     for display in displays.iter().filter(|d| !d.is_plain()) {
         let _ = writeln!(out, "\n[Display {}]", display.id);
-        out += "# What differs on this display. Delete a line to follow the shared setting again.\n";
+        out += "# What differs on this display. Delete a line to follow the shared setting again. Those that begin with desk_\n";
+        out += "# come from Align and have no shared setting. Without them, the display's own size and place count.\n";
         let _ = writeln!(out, "name = {}", display.name);
         let _ = writeln!(out, "show = {}", display.shown);
         for (key, value) in &display.changes {
@@ -177,7 +207,7 @@ mod tests {
     }
 
     #[test]
-    fn only_picture_and_music_settings_can_differ() {
+    fn only_picture_music_and_alignment_can_differ() {
         let mut display = Display::new("A", "");
         assert_eq!(display.set("wave_speed", "2"), Err(SetError::UnknownKey));
         assert_eq!(display.set("wave_scale", "big"), Err(SetError::InvalidValue));
@@ -189,7 +219,7 @@ mod tests {
         }
         for d in DESCRIPTORS {
             let music = d.key.starts_with("music_");
-            assert_eq!(PER_DISPLAY.contains(&d.key), music || PICTURE.contains(&d.key));
+            assert_eq!(PER_DISPLAY.contains(&d.key), music || PICTURE.contains(&d.key) || alignment_key(d.key));
             let mut changed = Settings::default();
             let value = match d.kind {
                 Kind::Toggle { default } => (!default).to_string(),
@@ -227,6 +257,30 @@ mod tests {
         let text = to_text(&shared, &[left.clone(), right.clone(), plain]);
         assert!(!text.split_once("[Display ").unwrap().1.contains("music_strength"));
         assert_eq!(from_text(&text), (shared, vec![left, right], vec![]));
+    }
+
+    #[test]
+    fn alignment_and_separate_looks_survive_each_other() {
+        let mut display = Display::new("A", "Left");
+        display.set("music_enabled", "true").unwrap();
+        display.set("rotation", "90").unwrap();
+        let edit = Settings { desk_x: -19.75, desk_y: 1.25, desk_scale: 1.123, desk_delay: 17., ..Settings::default() };
+        display.align(&edit);
+        let shared = Settings { seamless: true, ..Settings::default() };
+        let text = to_text(&shared, &[display.clone()]);
+        assert!(!text.split_once("[Display A]").unwrap().0.contains("desk_"));
+        let (read, mut displays, problems) = from_text(&text);
+        assert!(problems.is_empty());
+        assert_eq!(read, shared);
+        assert_eq!(displays, [display]);
+        assert_eq!(settings_for(&displays, "A", &shared), shared);
+        let separate = settings_for(&displays, "A", &Settings::DEFAULT);
+        assert!(separate.music_enabled);
+        assert_eq!((separate.rotation, separate.desk_delay), (1, 0.));
+        displays[0].follow_picture();
+        assert_eq!(displays[0].apply(&Settings::DEFAULT), edit);
+        displays[0].align(&Settings::DEFAULT);
+        assert!(displays[0].is_plain());
     }
 
     #[test]

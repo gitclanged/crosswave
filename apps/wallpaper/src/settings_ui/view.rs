@@ -1,6 +1,8 @@
 //! The settings window: pages on the left, cards on the right. Every change is applied at once.
 use super::{
     Action, Editor, FRONT, Snapshot,
+    dialog::Dialog,
+    export::Export,
     library::{Library, Row},
     model::{self, Page, Scale},
 };
@@ -37,6 +39,8 @@ const ADOPT: Id = 108;
 const SAVE: Id = 109;
 const RENAME: Id = 110;
 const DELETE: Id = 111;
+const ALIGN: Id = 112;
+const EXPORT: Id = 113;
 const YES: Id = 200;
 const NO: Id = 201;
 const NAME: Id = 202;
@@ -57,6 +61,8 @@ struct Panel {
     page: usize,
     display: String,
     question: Option<Question>,
+    /// The dialog about Wallpaper Engine.
+    export: Option<Export>,
     startup: bool,
     options: Vec<Rc<[&'static str]>>,
     library: Library,
@@ -85,6 +91,7 @@ pub fn run(editor: Editor, page: Page) -> crate::Result<()> {
         page,
         display: String::new(),
         question: None,
+        export: None,
         startup: startup::enabled(),
         options,
         library,
@@ -291,6 +298,25 @@ impl Panel {
     }
 
     fn displays_page(&self, ui: &mut Ui, stack: &mut Stack, model: &Snapshot) {
+        if let Some(i) = DESCRIPTORS
+            .iter()
+            .position(|d| d.group == Page::Displays.title() && !crosswave_core::settings::alignment_key(d.key))
+        {
+            self.setting(ui, stack, i, &model.settings, None);
+        }
+        if model.settings.seamless
+            && model.can_align
+            && model.screens.iter().any(|s| displays::shown(&model.displays, &s.id))
+        {
+            stack.button(
+                ui,
+                ALIGN,
+                glyph::POSITION,
+                "Align displays",
+                "Move and scale the picture in full screen, then check the timing.",
+                "Align",
+            );
+        }
         let Some(screen) = self.display(model) else { return };
         let own = model.displays.iter().find(|d| d.id == screen.id);
         let names: Rc<[&'static str]> = model.names.clone();
@@ -307,6 +333,14 @@ impl Panel {
         let shown = own.is_none_or(|d| d.shown);
         let help = "When off, this display keeps the Windows wallpaper.";
         stack.toggle(ui, SHOWN, glyph::POWER, "Show Crosswave on this display", help, shown);
+        if model.settings.seamless {
+            if shown {
+                let settings = own.map_or_else(Settings::default, |d| d.apply(&Settings::DEFAULT));
+                let info = format!("Scale {:.1}%   ·   Delay {} ms", settings.desk_scale * 100., settings.desk_delay);
+                stack.card(ui, glyph::CLOCK, "Alignment", &info, 0., true);
+            }
+            return;
+        }
         stack.heading(ui, "Only for this display");
         let settings = own.map_or_else(|| model.settings.clone(), |d| d.apply(&model.settings));
         for key in PICTURE {
@@ -319,7 +353,7 @@ impl Panel {
         let label = "Use the same settings as all displays";
         let place = Rect::new(stack.x, stack.y, ui.button_width(label), 32.);
         ui.add(FOLLOW, place, Kind::Button { look: Look::Standard, glyph: None }, label).enabled =
-            own.is_some_and(|d| !d.is_plain());
+            own.is_some_and(|d| !d.shown || d.has_own_picture());
         stack.y += 32.;
     }
 
@@ -328,6 +362,8 @@ impl Panel {
         stack.toggle(ui, STARTUP, glyph::POWER, "Start with Windows", help, self.startup);
         let help = "The wave is made from your own copy of the PS3 update.";
         stack.button(ui, FIRMWARE, glyph::OPEN_FILE, "PS3 update file", help, "Choose another file");
+        let help = "Puts the wave there, with your present look and presets.";
+        stack.button(ui, EXPORT, glyph::SHARE, "Wallpaper Engine", help, "Export");
         let path = model.path.display().to_string();
         stack.button(ui, FILE, glyph::SETTINGS, "Settings file", &path, "Open");
         let help = "Sets everything back to the original look, on all displays.";
@@ -336,7 +372,7 @@ impl Panel {
         let title = concat!("Crosswave ", env!("CARGO_PKG_VERSION"));
         let help = "The PS3 menu background, made from your own PS3 update file.\n\
                     Free software under the MIT License. Not affiliated with Sony.\n\
-                    Source and licences: github.com/gitclanged/crosswave";
+                    Source and licenses: github.com/gitclanged/crosswave";
         stack.card(ui, glyph::INFO, title, help, 0., true);
     }
 
@@ -378,27 +414,18 @@ impl Panel {
         };
         let named = matches!(question, Question::SavePreset | Question::RenamePreset);
         let ready = !named || !(presets::clean(&self.name).is_empty() || (question == Question::RenamePreset && other));
-        ui.dialog(if named { NAME } else { NO });
-        let width = 400_f32.min(ui.width - 48.);
-        let inner = width - 48.;
-        let title_height = ui.canvas.measure(&title, Style::Subtitle, Some(inner)).1;
-        let text_height = ui.canvas.measure(text, Style::Body, Some(inner)).1;
-        let footer = 80.;
-        let field = if named { 44. } else { 0. };
-        let height = 24. + title_height + 12. + field + text_height + 24. + footer;
-        let (x, y) = ((ui.width - width) / 2., (ui.height - height) / 2.);
-        ui.add(0, Rect::new(x, y, width, height), Kind::Dialog { footer }, title.as_str());
-        ui.heading(Rect::new(x + 24., y + 24., inner, 0.), &title, Style::Subtitle);
-        let top = y + 36. + title_height;
-        if named {
-            let kind = Kind::Field { text: self.name.clone(), numeric: false };
-            ui.add(NAME, Rect::new(x + 24., top, inner, 32.), kind, "Name");
+        Dialog {
+            width: 400.,
+            title: &title,
+            field: named.then_some((NAME, "Name", self.name.as_str())),
+            text: &[(text, Style::Body, Tone::Primary)],
+            links: &[],
+            yes: (YES, button),
+            ready,
+            no: Some((NO, "Cancel")),
+            focus: if named { NAME } else { NO },
         }
-        ui.text(Rect::new(x + 24., top + field, inner, 0.), text, Style::Body, Tone::Primary);
-        let place = Rect::new(x + 24., y + height - footer + 24., (inner - 8.) / 2., 32.);
-        ui.add(YES, place, Kind::Button { look: Look::Accent, glyph: None }, button).enabled = ready;
-        let other = place.offset(place.w + 8., 0.);
-        ui.add(NO, other, Kind::Button { look: Look::Standard, glyph: None }, "Cancel");
+        .build(ui);
     }
 
     fn answer(&mut self, question: Question) {
@@ -474,14 +501,21 @@ impl Panel {
                     && let Some((value, _)) = options.get(mode)
                 {
                     let (place, own) = (self.place(&model), self.settings(&model));
+                    if own.music_mode == MUSIC_MANUAL && self.library.presets().current(&own).is_some() {
+                        // The user's own settings, which the saved preset has replaced, come back with the change.
+                        self.take(|presets, place, settings| presets.choose_mode(mode, place, settings));
+                    } else {
+                        self.change(d, Some(value));
+                    }
+                    // Not earlier: with another strength, nobody would know the saved preset. What has just come back may also
+                    // have a strength of its own.
                     if let Some([before, after]) = self.raised.remove(&place)
-                        && own.music_strength == after
+                        && self.settings(&self.editor.snapshot()).music_strength == after
                         && let Some(strength) = DESCRIPTORS.iter().find(|d| d.key == "music_strength")
                     {
                         // Every other preset would be that strong too.
                         self.change(strength, Some(&before.to_string()));
                     }
-                    self.change(d, Some(value));
                 }
             }
             None => {}
@@ -490,7 +524,7 @@ impl Panel {
 
     /// Changes a setting, for all displays or only for the one that is being looked at.
     fn change(&self, d: &Descriptor, value: Option<&str>) {
-        if self.page() != Page::Displays {
+        if self.page() != Page::Displays || d.group == Page::Displays.title() {
             return self.editor.edit(|settings, _| {
                 let default = Settings::default().get(d.key).unwrap_or_default();
                 let _ = settings.set(d.key, value.unwrap_or(&default));
@@ -600,9 +634,19 @@ impl View for Panel {
         if let Some(question) = self.question {
             self.ask(ui, question);
         }
+        if let Some(export) = &self.export {
+            export.build(ui);
+        }
     }
 
-    fn event(&mut self, _window: &Window, id: Id, event: Event) {
+    fn event(&mut self, window: &Window, id: Id, event: Event) {
+        if let Some(export) = &mut self.export {
+            let model = self.editor.snapshot();
+            if !export.event(window.hwnd(), id, event, &model.settings, &model.displays, self.library.presets()) {
+                self.export = None;
+            }
+            return;
+        }
         let pages = model::pages();
         match (id, event) {
             (0, Event::Cancel) => self.question = None,
@@ -627,13 +671,18 @@ impl View for Panel {
             }
             (FIRMWARE, Event::Click) => self.editor.request(Action::ChooseFirmware),
             (FILE, Event::Click) => self.editor.request(Action::OpenFile),
+            (EXPORT, Event::Click) => self.export = Some(Export::new()),
+            (ALIGN, Event::Click) => self.editor.request(Action::Align),
             (DISPLAY, Event::Choice(index)) => {
                 if let Some(screen) = self.editor.snapshot().screens.get(index) {
                     screen.id.clone_into(&mut self.display);
                 }
             }
             (SHOWN, Event::Click) => self.own(|display, _| display.shown = !display.shown),
-            (FOLLOW, Event::Click) => self.own(|display, _| *display = Display::new(&display.id, &display.name)),
+            (FOLLOW, Event::Click) => self.own(|display, _| {
+                display.shown = true;
+                display.follow_picture();
+            }),
             (id, Event::Click) if (TABS..TABS + pages.len() as Id).contains(&id) => {
                 self.page = (id - TABS) as usize;
                 self.startup = startup::enabled();
@@ -649,6 +698,7 @@ impl View for Panel {
             if let Some(page) = value.checked_sub(1) {
                 self.page = page.min(model::pages().len() - 1);
                 self.question = None;
+                self.export = None;
             }
             window.activate();
         }
@@ -667,6 +717,7 @@ mod tests {
         let editor = Editor {
             controller: 0,
             shared: Arc::new(Mutex::new(Shared {
+                can_align: true,
                 settings: shared,
                 screens: screens.into(),
                 displays: vec![],
@@ -683,6 +734,7 @@ mod tests {
             page: model::pages().iter().position(|p| *p == page).unwrap(),
             display: "B".into(),
             question: None,
+            export: None,
             startup: false,
             options: vec![],
             library: Library::open(&path),
@@ -691,6 +743,28 @@ mod tests {
             raised: HashMap::new(),
         };
         (panel, editor)
+    }
+
+    #[test]
+    fn the_displays_switch_is_shared_and_keeps_the_selected_displays_overrides() {
+        let (mut panel, editor) = panel(Settings::default(), Page::Displays, "view-seamless");
+        let id = DESCRIPTORS
+            .iter()
+            .position(|d| d.group == Page::Displays.title() && matches!(d.kind, Setting::Toggle { .. }))
+            .unwrap();
+        let toggle = CONTROLS + 2 * id as Id;
+        panel.own(|d, _| d.set("music_enabled", "true").unwrap());
+        let saved = editor.snapshot().displays;
+        panel.setting_event(toggle, Event::Click);
+        let model = editor.snapshot();
+        assert!(model.settings.seamless);
+        assert!(!panel.settings(&model).music_enabled);
+        assert_eq!(model.displays, saved);
+        panel.setting_event(toggle, Event::Click);
+        let model = editor.snapshot();
+        assert!(!model.settings.seamless);
+        assert!(panel.settings(&model).music_enabled);
+        assert_eq!(model.displays, saved);
     }
 
     #[test]
@@ -763,6 +837,47 @@ mod tests {
             panel.change(DESCRIPTORS.iter().find(|d| d.key == "music_strength").unwrap(), Some("0.5"));
             choose(&mut panel, "Silk");
             assert_eq!(now(&panel).music_strength, 0.5);
+        }
+    }
+
+    #[test]
+    fn auto_gets_its_settings_back_after_a_stronger_preset_that_was_saved() {
+        let setting = |key: &str| DESCRIPTORS.iter().find(|d| d.key == key).unwrap();
+        for (page, strength, returns) in [
+            (Page::Group("Music"), None, 1.0),
+            (Page::Group("Music"), Some("0.5"), 0.5),
+            (Page::Displays, None, 1.0),
+            (Page::Displays, Some("0.5"), 0.5),
+        ] {
+            let folder = std::path::Path::new(env!("OUT_DIR")).join("view-club");
+            let _ = std::fs::remove_dir_all(&folder);
+            std::fs::create_dir_all(&folder).unwrap();
+            let (mut panel, editor) = panel(Settings::default(), page, "view-club");
+            let now = |panel: &Panel| panel.settings(&editor.snapshot());
+            let choose = |panel: &mut Panel, label: &str| {
+                let model = panel.editor.snapshot();
+                let (place, own) = (panel.place(&model), panel.settings(&model));
+                let index = panel.library.rows(&place, &own).labels.iter().position(|l| *l == label).unwrap();
+                panel.choose_look(setting("music_mode"), index);
+            };
+            panel.change(setting("music_enabled"), Some("true"));
+            choose(&mut panel, "Supernova");
+            panel.adopt_preset();
+            panel.name = "Club".into();
+            panel.answer(Question::SavePreset);
+            panel.change(setting("music_colors"), Some("0"));
+            panel.change(setting("music_spin"), Some("0"));
+            if let Some(strength) = strength {
+                panel.change(setting("music_strength"), Some(strength));
+            }
+            choose(&mut panel, "Club");
+            assert_eq!((now(&panel).music_colors, now(&panel).music_strength), (1.6, 1.25));
+            choose(&mut panel, "Auto");
+            let now = now(&panel);
+            assert_eq!((now.music_mode, now.music_colors, now.music_spin), (0, 0.0, 0.0));
+            // That of the preset goes with it, and one that the user has chosen returns.
+            assert_eq!(now.music_strength, returns);
+            std::fs::remove_dir_all(folder).unwrap();
         }
     }
 

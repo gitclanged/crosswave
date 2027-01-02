@@ -13,7 +13,10 @@
 // again, point by point. vu[33]: height of the sound's form, whether this is such a ribbon, how far it has become part of
 // the wave, from 0 to 1, and at which end that begins, 1 for its first column and -1 for its last. vu[34]: its voices, and
 // whether its first column belongs to the last one of the wave. vu[35], vu[36].xy: placement of the wave. vu[36].z: whether its
-// first row belongs to the last one of the wave.
+// first row belongs to the last one of the wave. vu[36].w: the extra ribbon's own turn, in radians.
+// vu[37], vu[38]: horizontal coordinate before tilt,
+// direction of the lift, slope and bow of the ribbon on a tall screen.
+// vu[39], vu[40]: amount, pitch, width and height of the twist, then its phases.
 float link(int first, int i) {
     int at = clamp(i, 0, 31);
     return vu[first + (at >> 2)][at & 3];
@@ -102,6 +105,13 @@ void cloth(vec4 form, vec4 voice, bool moves, int row, int fine_column, out vec4
         tangent_along.y += vu[7].z * 0.5 * steep * tangent_along.x;
         tangent_across.y += vu[7].z * 0.5 * steep * tangent_across.x;
     }
+    if (vu[39].x != 0.0) {
+        vec4 phase = vu[40];
+        if (!moves) {
+            phase.xy += vu[36].w;
+        }
+        twist(vu[39], phase, whole, place, tangent_along, tangent_across);
+    }
     facing = cross(tangent_across, tangent_along);
     looks = vec3(whole, shine);
 }
@@ -167,4 +177,9 @@ void shade() {
     // The console's shader has no use for this number.
     v0.z = gone;
     position = seen;
+    // The whole cloth swings together, including a ribbon halfway through joining the wave.
+    if (seen.w > 0.0 && (vu[38].x != 0.0 || vu[38].y != 0.0)) {
+        float x = dot(vu[37].xy, seen.xy) / seen.w + vu[37].z;
+        position.xy += vu[38].xy * (seen.w * swing_at(x, vu[38].zw));
+    }
 }

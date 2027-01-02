@@ -3,7 +3,7 @@
 
 use crosswave_assets::Assets;
 use crosswave_core::clock::LocalTime;
-use crosswave_core::settings::Settings;
+use crosswave_core::settings::{Rgb, Settings};
 use crosswave_scene::pass::{Draw, Frame, Language, Size};
 use crosswave_scene::{Scene, View};
 
@@ -128,9 +128,174 @@ fn displays_can_show_different_numbers_of_sparkles() {
 }
 
 #[test]
+fn filling_a_view_keeps_the_simulation_and_passes_and_leaves_wide_pictures_alone() {
+    let Some(mut initial) = scene(Language::Glsl) else { return };
+    let now = LocalTime::new(2027, 6, 1, 12.);
+    initial.advance(0., now);
+    for (width, height, rotation, wide) in [
+        (1216, 2640, 0, false),
+        (1440, 1440, 0, false),
+        (1920, 1080, 0, true),
+        (3440, 1440, 2, true),
+        (1080, 1920, 1, true),
+        (1920, 1080, 3, false),
+    ] {
+        let draw = |tall_fill| {
+            let settings = Settings { rotation, tall_fill, ..Settings::default() };
+            let mut scene = initial.clone();
+            scene.set_settings(&settings);
+            scene.advance(1. / 60., now);
+            let view = View { output: 0, width, height, settings: &settings };
+            (view.drawn_sizes(), scene.frame(&view))
+        };
+        let (sizes, original) = draw(0.);
+        for value in [0.5, 1.] {
+            let (new, frame) = draw(value);
+            assert!(new[0].0 == sizes[0].0 && new[0].1 <= sizes[0].1);
+            let (columns, rows) = sizes[0];
+            if columns < rows {
+                assert_eq!(new[0].1 == columns, value == 1.);
+                assert!((columns..rows).contains(&new[0].1));
+            } else {
+                assert_eq!(new[0], sizes[0]);
+            }
+            assert_eq!(new[1], sizes[1]);
+            assert_eq!(original.passes.len(), frame.passes.len());
+            assert_eq!(original.uploads.len(), frame.uploads.len());
+            assert!(original.uploads[0] == frame.uploads[0]);
+            assert_eq!(original == frame, wide);
+        }
+    }
+}
+
+#[test]
+fn twisting_uses_the_same_mesh_background_edges_and_one_wave_for_the_whole_desk() {
+    let Some(mut scene) = scene(Language::Glsl) else { return };
+    let noon = LocalTime::new(2027, 6, 1, 12.);
+    let settings = Settings { tall_fill: 1., ..Settings::default() };
+    let mut draw = |wave_twist, region| {
+        let settings = Settings { wave_twist, ..settings.clone() };
+        scene.set_settings(&settings);
+        scene.advance(0., noon);
+        let view = View { output: 0, width: 1080, height: 2376, settings: &settings };
+        let colors = scene.background_colours_for(noon, (view.width, view.height));
+        (colors, scene.region(&view, region))
+    };
+    let (original, plain) = draw(0., [0., 0., 1., 1.]);
+    let (colors, whole) = draw(1., [0., 0., 1., 1.]);
+    assert_eq!(original, colors);
+    assert!(plain.uploads == whole.uploads);
+    assert!(plain.passes.iter().map(|p| p.draw).eq(whole.passes.iter().map(|p| p.draw)));
+    let grid = |frame: &Frame| frame.passes.iter().find(|p| matches!(p.draw, Draw::Grid { .. })).unwrap().clone();
+    assert_ne!(grid(&plain), grid(&whole));
+    for x in [0., 0.5] {
+        let (_, half) = draw(1., [x, 0., 0.5, 1.]);
+        assert_eq!(grid(&half), grid(&whole));
+    }
+    assert!(draw(0., [0., 0., 1., 1.]).1 == plain);
+}
+
+#[test]
 fn a_quarter_turn_draws_the_wave_for_the_other_shape() {
     let turned = Settings { rotation: 1, render_scale: 0.5, ..Settings::default() };
     assert_eq!(View { output: 0, width: 1080, height: 1920, settings: &turned }.size_of(Size::Wave), (960, 540));
     let half = Settings { rotation: 2, ..Settings::default() };
     assert_eq!(View { output: 0, width: 1080, height: 1920, settings: &half }.size_of(Size::Wave), (1080, 1920));
+}
+
+#[test]
+fn a_picture_that_was_hidden_shows_the_present_sky_at_once() {
+    let Some(mut woken) = scene(Language::Glsl) else { return };
+    let Some(mut fresh) = scene(Language::Glsl) else { return };
+    let at = |hour| LocalTime::new(2027, 1, 1, hour);
+    woken.advance(0.0, at(12.0));
+    draw(&mut woken, 1920, 1080);
+    woken.wake(1.0);
+    // The textures may still be there.
+    for (scene, hour) in [(&mut woken, 23.0), (&mut fresh, 23.0)] {
+        scene.advance(0.0, at(hour));
+    }
+    let (woken, fresh) = (draw(&mut woken, 1920, 1080), draw(&mut fresh, 1920, 1080));
+    assert_eq!(woken.passes.len(), fresh.passes.len());
+    assert!(woken.passes[0] == fresh.passes[0] && woken.passes.last() == fresh.passes.last());
+}
+
+#[test]
+fn a_still_picture_shows_what_is_set_and_no_start_up() {
+    let Some(mut still) = scene(Language::Glsl) else { return };
+    let Some(mut plain) = scene(Language::Glsl) else { return };
+    let noon = LocalTime::new(2027, 1, 1, 12.0);
+    let picture = |scene: &mut Scene, settings: &Settings, hidden: Option<f32>| {
+        scene.set_settings(settings);
+        if let Some(hidden) = hidden {
+            scene.wake(hidden);
+        }
+        scene.advance(0.0, noon);
+        draw(scene, 1920, 1080)
+    };
+    let usual = Settings::default();
+    let starting = Settings { boot_intro: true, ..Settings::default() };
+    let first = picture(&mut plain, &usual, None);
+    // Hidden for a while, the start-up goes on where it was.
+    assert!(picture(&mut still, &starting, Some(3.0)) != first && !still.is_calm());
+    let shown = picture(&mut still, &starting, Some(f32::INFINITY));
+    assert!(still.is_calm() && shown.passes[0] == first.passes[0]);
+    // Every change shows, although no time passes.
+    for changed in [Settings { month: 7, ..starting.clone() }, Settings { time_of_day: 4, ..starting.clone() }] {
+        let shown = picture(&mut still, &changed, Some(f32::INFINITY));
+        let Some(mut fresh) = scene(Language::Glsl) else { return };
+        let wanted = picture(&mut fresh, &Settings { boot_intro: false, ..changed }, None);
+        assert!(shown.passes[0] == wanted.passes[0] && shown.passes[0] != first.passes[0]);
+        assert_eq!(shown.passes.len(), wanted.passes.len());
+    }
+}
+
+#[test]
+fn the_background_tells_its_colours() {
+    let Some(mut scene) = scene(Language::Glsl) else { return };
+    let at = |month, hour| LocalTime::new(2027, month, 1, hour);
+    let bright = |[top, bottom]: [Rgb; 2]| [top, bottom].map(|color| color.0.iter().sum::<f32>());
+    // The front end has the pictures by then.
+    scene.forget_sources();
+    let (day, night) = (scene.background_colours(at(6, 12.0)), scene.background_colours(at(6, 0.0)));
+    assert!(
+        bright(day).iter().zip(bright(night)).all(|(day, night)| *day > night && night >= 0.0),
+        "{day:?} {night:?}"
+    );
+    assert!(day.iter().flat_map(|color| color.0).all(|v| (0.0..=1.0).contains(&v)));
+    let close = |a: [Rgb; 2], b: [Rgb; 2]| {
+        a.iter().flat_map(|c| c.0).zip(b.iter().flat_map(|c| c.0)).all(|(a, b)| (a - b).abs() < 1e-5)
+    };
+    assert!(!close(day, scene.background_colours(at(12, 12.0))));
+    let noon = at(6, 12.0);
+    assert_eq!(day, scene.background_colours_for(noon, (1216, 2640)));
+    scene.set_settings(&Settings { tall_fill: 1.0, ..Settings::default() });
+    assert_eq!(day, scene.background_colours_for(noon, (1920, 1080)));
+    assert!(!close(day, scene.background_colours_for(noon, (1216, 2640))));
+    // Fixed choices count more than the clock.
+    scene.set_settings(&Settings { month: 6, time_of_day: 2, ..Settings::default() });
+    assert!(close(day, scene.background_colours(at(12, 0.0))));
+    scene.set_settings(&Settings { saturation: 0.0, ..Settings::default() });
+    let grey = scene.background_colours(at(6, 12.0));
+    assert!(grey.iter().all(|Rgb([r, g, b])| (r - g).abs() < 1e-5 && (g - b).abs() < 1e-5));
+    scene.set_settings(&Settings { brightness: 0.0, ..Settings::default() });
+    assert!(close([Rgb::hex(0); 2], scene.background_colours(at(6, 12.0))));
+
+    // The user's own are exactly those that the picture gets.
+    let mut own = Settings { color_mode: 1, color_night: true, hue_shift: 40.0, ..Settings::default() };
+    for (time_of_day, hour) in [(0, 12.0), (0, 2.0), (0, 18.0), (4, 2.0)] {
+        own.time_of_day = time_of_day;
+        scene.set_settings(&own);
+        scene.wake(0.0);
+        scene.advance(0.0, at(6, hour));
+        let frame = scene.frame(&View { output: 0, width: 640, height: 360, settings: &own });
+        let [top, bottom] = scene.background_colours(at(6, hour));
+        let drawn = &frame.passes[0].uniforms;
+        assert!(close([top, bottom], [0, 1].map(|i| Rgb([drawn[i][0], drawn[i][1], drawn[i][2]]))));
+        own.hue_shift = 0.0;
+    }
+    assert!(close(scene.background_colours(at(6, 2.0)), [own.color_top, own.color_bottom]));
+    own.time_of_day = 0;
+    scene.set_settings(&own);
+    assert!(close(scene.background_colours(at(6, 2.0)), [own.color_night_top, own.color_night_bottom]));
 }

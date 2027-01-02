@@ -3,7 +3,6 @@
 mod android;
 mod dist;
 mod pack;
-mod project_json;
 mod wallpaper_engine;
 
 use std::env;
@@ -19,10 +18,13 @@ Usage: cargo xtask <command>
   check                              Format check, lints and tests for everything
   android                            Build the Android live wallpaper APK into dist/
   pack <PS3UPDAT.PUP> [output]       Build the asset pack for development (target/wave.cwpack)
-  dist                               Build the setup program for all PCs into dist/
+  dist                               Build the apps and the setup programs for all PCs into dist/.
+                                     Builds of other versions move to dist/old/
+  page                               Build the page for Wallpaper Engine, which the programs carry. Set
+                                     CROSSWAVE_PAGE to the file for a `cargo build` that includes it.
   wallpaper-engine [--pack FILE] [--install]
-                                     Build the Wallpaper Engine folder into dist/; --install also copies it
-                                     into Wallpaper Engine's `myprojects` folder";
+                                     Make the wallpaper in dist/, or with --install in Wallpaper Engine.
+                                     It only works in that folder on this PC";
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -33,6 +35,7 @@ fn main() -> ExitCode {
         ["pack", pup] => pack::run(Path::new(pup), &default_pack()),
         ["pack", pup, output] => pack::run(Path::new(pup), Path::new(output)),
         ["dist"] => dist::run_dist(),
+        ["page"] => wallpaper_engine::page().map(drop),
         ["wallpaper-engine", options @ ..] => wallpaper_engine::run(options),
         _ => {
             eprintln!("{USAGE}");
@@ -52,8 +55,8 @@ fn check() -> Result {
     cargo(&["fmt", "--all", "--check"])?;
     cargo(&["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"])?;
     cargo(&["clippy", "-p", "crosswave-web", "--target", "wasm32-unknown-unknown", "--", "-D", "warnings"])?;
-    // Setup is a 32-bit program.
-    cargo(&["clippy", "-p", "crosswave-ui", "--target", dist::SETUP, "--", "-D", "warnings"])?;
+    // The setup programs are 32-bit programs.
+    cargo(&["clippy", "-p", "crosswave-setup", "--target", dist::SETUP, "--", "-D", "warnings"])?;
     cargo(&["test", "--workspace"])
 }
 
@@ -61,14 +64,17 @@ fn cargo(args: &[&str]) -> Result {
     run(Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into())).args(args))
 }
 
-/// Flags for programs that go to other people. Without them, messages in the programs would name folders of this PC, and with
-/// those the user's account. They replace those in `.cargo/config.toml`, so the C runtime has to be asked for again.
+/// Flags for Windows programs that go to other people. They replace those in `.cargo/config.toml`, so the C runtime has to be
+/// asked for again.
 fn release_flags() -> String {
+    "-Ctarget-feature=+crt-static".to_owned() + &private_paths()
+}
+
+/// Without these flags, messages in the programs would name folders of this PC, and with those the user's account.
+fn private_paths() -> String {
     let home = env::var_os("CARGO_HOME").map(PathBuf::from).or_else(|| env::home_dir().map(|home| home.join(".cargo")));
     let hide = |folder: PathBuf, name: &str| format!("\x1f--remap-path-prefix={}={name}", folder.display());
-    let mut flags = "-Ctarget-feature=+crt-static".to_owned();
-    flags += &home.map(|home| hide(home, "cargo")).unwrap_or_default();
-    flags + &hide(root(), "crosswave")
+    home.map(|home| hide(home, "cargo")).unwrap_or_default() + &hide(root(), "crosswave")
 }
 
 fn run(command: &mut Command) -> Result {

@@ -536,8 +536,9 @@ fn report(w: usize, h: usize, name: &str, s: &Hdr) {
     let (ideal, g) = console_frame(w, h, 0.0, s, &back, exact, true);
     let peak = g.px.iter().flat_map(|p| p[..3].to_vec()).fold(0.0, f32::max);
     let mean = g.px.iter().map(|p| p[0] + p[1] + p[2]).sum::<f32>() / (3 * g.px.len()) as f32;
-    println!("{w}x{h} {name}: glare mean {:.2}, peak {:.2} (1/255)", mean * 255.0, peak * 255.0);
-    println!("  {:<58} {:>7} {:>7} {:>7} {:>7}", "against the unquantised console frame", "mean", "rms", "p99", "max");
+    let label = if name == "grey" { "gray" } else { name };
+    println!("{w}x{h} {label}: glare mean {:.2}, peak {:.2} (1/255)", mean * 255.0, peak * 255.0);
+    println!("  {:<58} {:>7} {:>7} {:>7} {:>7}", "against the unquantized console frame", "mean", "rms", "p99", "max");
 
     let eight = Precision { eight_bit: true, closed_form: false };
     let (real, real_glare) = console_frame(w, h, 0.0, s, &back, eight, true);
@@ -557,7 +558,7 @@ fn report(w: usize, h: usize, name: &str, s: &Hdr) {
             compare(&add_glare(&closed, &low, false, true), &ideal),
         );
     }
-    for (quantised, name) in [(true, "quantised"), (false, "not quantised")] {
+    for (quantised, name) in [(true, "quantized"), (false, "not quantized")] {
         let low =
             glare(&glare_source_low(&wave_px.shrink(1024, 512), &back, s, glare_alpha_closed, quantised), s, true);
         line(&format!("  1024x512, strength {name}: glare against 8-bit glare"), compare(&low, &real_glare));
@@ -661,7 +662,7 @@ fn main() {
             let worst = |f: &dyn Fn(f32) -> f32| steps().map(|v| f(v).abs()).fold(0.0, f32::max);
             for (name, s) in [("day", day), ("night", night)] {
                 println!(
-                    "{name}: formula against table for grey light 0..2: colour {:.3}/255, 8 x strength {:.4}, without the excess {:.4}",
+                    "{name}: formula against table for gray light 0..2: color {:.3}/255, 8 x strength {:.4}, without the excess {:.4}",
                     worst(&|v| (tone(v, &s) - tone_closed(v, &s)) * 255.0),
                     worst(&|v| (glare_alpha([v; 3], &s) - glare_alpha_closed([v; 3], &s)) * 8.0),
                     worst(&|v| (glare_alpha([v; 3], &s) - glare_alpha_plain([v; 3], &s)) * 8.0),

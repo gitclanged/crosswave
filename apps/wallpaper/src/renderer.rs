@@ -126,7 +126,7 @@ impl Renderer {
             let shows::Source::Split(j) = *source else { continue };
             let view = shows.layout.picture(i);
             let scene = &shows.live[shows.layout.show(i)].scene;
-            if !scene.has_light(i) || !old[j].light || old[j].sizes != view.drawn_sizes() {
+            if !scene.has_light(i) || !old[j].light || old[j].sizes[1] != view.drawn_sizes()[1] {
                 continue;
             }
             let set = &mut self.drawn[i];
@@ -147,6 +147,18 @@ impl Renderer {
     }
 
     pub fn render(&mut self, target: &ID3D11RenderTargetView, view: &View<'_>, show: &mut Show) -> Result<()> {
+        self.region(target, view, show, (view.width, view.height), [0., 0., 1., 1.], 0)
+    }
+
+    pub fn region(
+        &mut self,
+        target: &ID3D11RenderTargetView,
+        view: &View<'_>,
+        show: &mut Show,
+        size: (u32, u32),
+        region: Vec4,
+        rate: u32,
+    ) -> Result<()> {
         if show.uploads.images.is_empty() {
             let create = |t: &Texture| match (t.size, &t.source) {
                 (Size::Fixed(w, h), Source::Uploaded) => image(&self.device, t, (w, h)).map(Some),
@@ -161,7 +173,10 @@ impl Renderer {
             // A display that left its group while it had another size could not take the light with it.
             show.scene.forget_light(view.output);
         }
-        let frame = show.scene.frame(view);
+        let frame = match &mut show.timeline {
+            None => show.scene.region(view, region),
+            Some(history) => history.frame(&mut show.scene, view, region, rate),
+        };
         self.drawn[view.output].fit(&self.device, &show.scene, view)?;
         for upload in &frame.uploads {
             if let Some(image) = &show.uploads.images[upload.texture] {
@@ -179,7 +194,7 @@ impl Renderer {
         // SAFETY: The state belongs to this device.
         unsafe { self.context.RSSetState(&self.no_culling) };
         for pass in &frame.passes {
-            self.draw(pass, target, (view.width, view.height), view.output, show)?;
+            self.draw(pass, target, size, view.output, show)?;
         }
         Ok(())
     }
@@ -323,10 +338,14 @@ impl DrawnSet {
             return Ok(());
         }
         // The old ones go first, because both together may be too much for a small graphics memory.
-        if self.sizes != sizes {
-            self.images.clear();
-        }
         self.images.resize_with(scene.textures().len(), || None);
+        for (slot, texture) in self.images.iter_mut().zip(scene.textures()) {
+            // The scene counts on the light of the last images while its size stays the same.
+            let of = usize::from(texture.size == Size::Afterglow);
+            if self.sizes[of] != sizes[of] {
+                *slot = None;
+            }
+        }
         for (slot, texture) in self.images.iter_mut().zip(scene.textures()) {
             let needed = matches!(texture.source, Source::Drawn) && (light || texture.size != Size::Afterglow);
             if !needed {

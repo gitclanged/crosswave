@@ -115,7 +115,7 @@ impl View for Picker {
         };
         ui.add(0, label, text, "Hex");
         let code = Kind::Field { text: to_hex(self.color()), numeric: false };
-        ui.add(CODE, Rect::new(x + width - box_width, 324., box_width, 32.), code, "Hex colour code");
+        ui.add(CODE, Rect::new(x + width - box_width, 324., box_width, 32.), code, "Hex color code");
         let reset = Kind::Button { look: Look::Standard, glyph: None };
         let enabled = self.color() != self.default;
         ui.add(RESET, Rect::new(x, 368., width, 32.), reset, "Reset to default").enabled = enabled;

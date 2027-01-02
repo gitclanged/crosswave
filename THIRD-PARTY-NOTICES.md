@@ -69,6 +69,6 @@ list. Crosswave itself is under the [MIT License](LICENSE) too.
 
 ## WinUI
 
-The controls in `crates/crosswave-ui` are our own, but follow the sizes, colours and timings of Microsoft's
+The controls in `crates/crosswave-ui` are our own, but follow the sizes, colors and timings of Microsoft's
 [WinUI](https://github.com/microsoft/microsoft-ui-xaml), which is under the MIT License above.
 Copyright (c) Microsoft Corporation. All rights reserved.

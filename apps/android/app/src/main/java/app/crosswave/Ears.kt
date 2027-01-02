@@ -27,45 +27,85 @@ import kotlin.math.pow
  * visualizer only while an app plays something.
  */
 internal object Ears {
-    private val pictures = mutableSetOf<Any>()
+    /** Each with whether it wants the colours of the song's cover. */
+    private val pictures = mutableMapOf<Any, Boolean>()
+    /** Nothing that another one says counts. After it has been stopped, one may still have a word on its tongue. */
     private var listener: Listener? = null
     private val latest = MutableStateFlow(Status.OFF)
     val status: StateFlow<Status> = latest
 
+    /** Whether an app plays, as the listener has told the native side. Null until it has. */
+    private var plays: Boolean? = null
+
     /** Called on every change of a picture, which is also the moment to notice a new permission. */
-    @Synchronized fun listen(picture: Any, context: Context) {
-        pictures.add(picture)
-        val known = listener
-        if (known != null) known.look()
-        else listener = Listener(context.applicationContext, ::tell).also(Listener::start)
+    @Synchronized fun listen(picture: Any, context: Context, covers: Boolean) {
+        pictures[picture] = covers
+        if (listener == null) listener = Listener(context.applicationContext, ::tell, ::tell).also(Listener::start)
+        look()
     }
 
     @Synchronized fun leave(picture: Any) {
-        if (!pictures.remove(picture) || pictures.isNotEmpty()) return
+        if (pictures.remove(picture) == null || pictures.isNotEmpty()) return
         listener?.stop()
         listener = null
+        plays = null
         latest.value = Status.OFF
     }
 
     /** A permission may have arrived. */
     @Synchronized fun look() {
-        listener?.look()
+        listener?.look(pictures.values.any { it })
+    }
+
+    /**
+     * The picture of this render thread returns after [hidden] seconds. Nobody may tell anything new between the question
+     * whether something plays and the use of the answer, so both happen in here.
+     */
+    @Synchronized fun wake(context: Context, hidden: Float, listens: Boolean) =
+        Native.wake(hidden, listens && (plays ?: playsNow(context)))
+
+    /** Also if nobody has listened until now. As in the listener, a paused player with an open output does not count. */
+    private fun playsNow(context: Context) = try {
+        val audio = context.getSystemService(AudioManager::class.java)
+        audio.mode == AudioManager.MODE_NORMAL && audio.activePlaybackConfigurations.any(::isMusic) &&
+            Covers.playsNow(context) != false
+    } catch (_: RuntimeException) {
+        false
     }
 
     @Synchronized private fun tell(from: Listener, status: Status) {
-        // One that has been stopped may still have a word on its tongue.
         if (from === listener) latest.value = status
+    }
+
+    @Synchronized private fun tell(from: Listener, playing: Boolean) {
+        if (from !== listener || playing == plays) return
+        plays = playing
+        Native.player(playing)
     }
 }
 
+/** Not clicks, ringtones, notifications or calls. */
+private fun isMusic(player: AudioPlaybackConfiguration) = when (player.audioAttributes.usage) {
+    AudioAttributes.USAGE_UNKNOWN, AudioAttributes.USAGE_MEDIA, AudioAttributes.USAGE_GAME -> true
+    else -> false
+}
+
 /** [start], [look] and [stop] may be called from anywhere. All the rest runs on a thread of its own. */
-private class Listener(private val context: Context, private val tell: (Listener, Status) -> Unit) {
+private class Listener(
+    private val context: Context,
+    private val tell: (Listener, Status) -> Unit,
+    private val tellPlays: (Listener, Boolean) -> Unit,
+) {
     private val thread = HandlerThread("Crosswave sound", Process.THREAD_PRIORITY_AUDIO).apply { start() }
     private val worker = Handler(thread.looper)
     private val again = Runnable { step() }
     private val audio = context.getSystemService(AudioManager::class.java)
     private val hearing = Hearing()
     private val snapshot = ByteArray(SNAPSHOT)
+    private val covers = Covers(context, worker) { plays ->
+        session = plays
+        tellPlayer()
+    }
 
     private var visualizer: Visualizer? = null
     private var rate = 0
@@ -74,6 +114,8 @@ private class Listener(private val context: Context, private val tell: (Listener
     /** Another app has the visualizer, or had it until now. */
     private var lent = false
     private var playing = false
+    /** What the players say about that themselves, if they may be asked. */
+    private var session: Boolean? = null
     private var surveyAt = 0L
     private var told = Status.OFF
 
@@ -104,8 +146,9 @@ private class Listener(private val context: Context, private val tell: (Listener
         }
     }
 
-    fun look() {
+    fun look(wantsCovers: Boolean) {
         worker.post {
+            covers.look(wantsCovers)
             hearing.permit(permitted())
             surveyAt = 0
             step()
@@ -118,6 +161,7 @@ private class Listener(private val context: Context, private val tell: (Listener
             worker.removeCallbacksAndMessages(null)
             audio.unregisterAudioPlaybackCallback(players)
             audio.unregisterAudioDeviceCallback(devices)
+            covers.close()
             close()
             thread.quit()
         }
@@ -126,21 +170,25 @@ private class Listener(private val context: Context, private val tell: (Listener
     private fun permitted() = context.checkSelfPermission(RECORD_AUDIO) == PERMISSION_GRANTED
 
     private fun players(configs: List<AudioPlaybackConfiguration>) {
-        playing = configs.any { it.audioAttributes.usage in MUSIC }
+        playing = configs.any(::isMusic)
         if (!playing) hearing.players(false, SystemClock.uptimeMillis())
+        tellPlayer()
         surveyAt = 0
         step()
     }
+
+    /** A paused player may leave its output open. To this listener that looks like a quiet passage, but its session knows. */
+    private fun tellPlayer() = tellPlays(this, playing && session != false)
 
     private fun step() {
         worker.removeCallbacks(again)
         while (true) {
             val now = SystemClock.uptimeMillis()
-            if (playing && now >= surveyAt) survey(now)
+            if (hearing.watches(playing, now) && now >= surveyAt) survey(now)
             val next = hearing.next(now)
             val status = hearing.status(now)
             // Without permission, or while nothing plays, this thread sleeps until somebody calls.
-            val survey = surveyAt.takeIf { playing && status != Status.FORBIDDEN }
+            val survey = surveyAt.takeIf { hearing.watches(playing, now) && status != Status.FORBIDDEN }
             val at = listOfNotNull(next?.at, survey).minOrNull()
             if (at == null || at > now) {
                 // Only now, because a visualizer that is closed for a new one is nothing to report.
@@ -171,7 +219,7 @@ private class Listener(private val context: Context, private val tell: (Listener
             surveyAt = now + 2_000
             return
         }
-        hearing.players(true, now)
+        if (playing) hearing.players(true, now)
         surveyAt = now + 500
         val device = output()
         val decibels = if (device == null) 0f else try {
@@ -267,8 +315,6 @@ private class Listener(private val context: Context, private val tell: (Listener
         /** In decibels. Below it, stretched samples gave better beats in a simulation with real music. */
         const val FAINT = -42f
 
-        /** Not clicks, ringtones, notifications or calls. */
-        val MUSIC = setOf(AudioAttributes.USAGE_UNKNOWN, AudioAttributes.USAGE_MEDIA, AudioAttributes.USAGE_GAME)
         val WIRELESS = listOf(
             AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER,
             AudioDeviceInfo.TYPE_HEARING_AID,

@@ -8,7 +8,7 @@ fn main() {
     resources::search_only_system32("crosswave");
     // Only the settings need these, and the wallpaper runs for days without them. The program restricts where Windows
     // looks for them before anything else.
-    for library in ["d2d1", "dwrite", "uiautomationcore", "oleaut32", "imm32"] {
+    for library in ["d2d1", "dwrite", "uiautomationcore", "oleaut32", "imm32", "cabinet", "bcrypt"] {
         println!("cargo:rustc-link-arg-bin=crosswave=/DELAYLOAD:{library}.dll");
     }
     println!("cargo:rustc-link-arg-bin=crosswave=delayimp.lib");

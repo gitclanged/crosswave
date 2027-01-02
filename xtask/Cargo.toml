@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 crosswave-assets = { path = "../crates/crosswave-assets" }
 crosswave-core = { path = "../crates/crosswave-core" }
+crosswave-export = { path = "../crates/crosswave-export" }
 crosswave-firmware = { path = "../crates/crosswave-firmware" }
 crosswave-rsx = { path = "../crates/crosswave-rsx" }
 sha2 = "0.11.0"

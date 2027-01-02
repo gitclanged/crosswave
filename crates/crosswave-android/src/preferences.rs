@@ -1,6 +1,6 @@
 //! Tab-separated descriptor records. Labels and option values are owned by the core.
 use crosswave_core::{
-    presets::Presets,
+    presets::{self, Presets},
     settings::{DESCRIPTORS, Kind, MUSIC_MANUAL, Settings},
 };
 use std::fmt::Write as _;
@@ -46,6 +46,11 @@ pub fn canonical(text: &str) -> String {
     Settings::from_text(text).0.to_text()
 }
 
+/// A preset's name as it will be kept, or nothing if it cannot be one.
+pub fn clean(name: &str) -> String {
+    presets::clean(name)
+}
+
 /// Does something with the user's own presets. `file` is their file, and `text` the present settings. Returns one line
 /// each for the new file, the new settings, the preset that these are equal to, whether the settings without a name can
 /// come back, whether a built-in preset is on, and then for each name. `Presets.kt` has the actions' names.
@@ -59,6 +64,12 @@ pub fn presets(file: &str, text: &str, action: i32, name: &str, new: &str) -> St
         4 => presets.remove(name),
         5 => presets.choose_own("", &mut settings),
         6 => settings.adopt_preset(),
+        7 => {
+            let mut wanted = settings.clone();
+            if wanted.set("music_mode", name).is_ok() {
+                presets.choose_mode(wanted.music_mode, "", &mut settings);
+            }
+        }
         _ => {}
     }
     let manual = settings.music_mode == MUSIC_MANUAL;
@@ -112,6 +123,13 @@ mod tests {
         let gone = answer(&presets(&renamed[0], &chosen[1], 4, "Club", ""));
         assert_eq!((&*gone[2], gone.len()), ("", 5));
 
+        // Auto does not take over what the preset has brought.
+        for (mode, index) in [("auto", 0), ("silk", 2)] {
+            let left = answer(&presets(&chosen[0], &chosen[1], 7, mode, ""));
+            assert_eq!(Settings::from_text(&left[1]).0, Settings { music_mode: index, ..other.clone() });
+        }
+        assert_eq!(answer(&presets(&chosen[0], &chosen[1], 7, "nothing", ""))[1], chosen[1]);
+
         // A built-in one can become the user's own.
         let built_in = Settings { music_mode: 3, ..mine };
         assert_eq!(answer(&presets("", &built_in.to_text(), 0, "", ""))[4], "true");
@@ -120,8 +138,14 @@ mod tests {
     }
 
     #[test]
+    fn a_dialog_learns_the_name_that_will_be_kept() {
+        assert_eq!(["*Club", " Club ", "***", ""].map(clean), ["Club", "Club", "", ""]);
+        assert_eq!(clean(&"\u{1f3b5}".repeat(50)).chars().count(), 40);
+    }
+
+    #[test]
     fn the_longest_settings_fit_into_what_the_app_reads() {
-        // `readSettings` and the native side stop at 65,536.
+        // `readStored` and the native side stop at 65,536.
         assert!(Settings::default().to_text().encode_utf16().count() < 50_000);
         assert!(describe("").len() < 60_000, "{}", describe("").len());
     }
@@ -153,6 +177,26 @@ mod tests {
         }
         assert_eq!(canonical(&edits), Settings::default().to_text());
         assert_eq!(describe(&canonical(&edits)), text);
+    }
+
+    /// `Controls.kt` changes these itself: for the preview of a colour, for the choice of a frame rate and for the music.
+    #[test]
+    fn the_app_knows_these_settings_by_name() {
+        let text = "music_enabled = true\nmusic_mode = manual\nmusic_strength = 0.5\nmusic_colors = 0.5\n\
+                    music_color_source = own\nlimit_frame_rate = true\nframe_rate = 90\ntime_of_day = day\n\
+                    color_top = #010203\ncolor_bottom = #010203\ncolor_night = true\n\
+                    color_night_top = #010203\ncolor_night_bottom = #010203\nhue_shift = 5\nhue_cycle = 5\n\
+                    saturation = 0.5\nbrightness = 0.5";
+        let phone = describe(text);
+        for line in text.lines() {
+            let (key, value) = line.split_once(" = ").unwrap();
+            let record = phone.lines().find(|record| record.starts_with(&format!("{key}\t"))).expect(key);
+            assert_eq!(record.split('\t').nth(7), Some(value), "{key}");
+            assert_ne!(record.split('\t').nth(6), Some(value), "{key}");
+        }
+        for later in ["music_color_source = cover", "music_mode = auto", "time_of_day = auto", "time_of_day = night"] {
+            assert!(canonical(&format!("{text}\n{later}")).contains(later), "{later}");
+        }
     }
 
     #[test]

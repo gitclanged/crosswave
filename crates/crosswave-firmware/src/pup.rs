@@ -59,7 +59,7 @@ impl fmt::Display for PupError {
                 write!(f, "the PS3 update file is incomplete ({actual} of {expected} bytes)")
             }
             Self::Damaged(what) => write!(f, "the PS3 update file is damaged ({what})"),
-            Self::Cancelled => f.write_str("cancelled"),
+            Self::Cancelled => f.write_str("canceled"),
             Self::Stream(e) => e.fmt(f),
         }
     }

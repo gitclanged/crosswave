@@ -1,4 +1,6 @@
 //! The settings window has a thread of its own, so that a dialog or a resize never stops the wave.
+mod dialog;
+mod export;
 mod library;
 mod model;
 mod view;
@@ -28,6 +30,7 @@ const FRONT: u32 = WM_APP + 11;
 pub enum Action {
     OpenFile,
     ChooseFirmware,
+    Align,
 }
 
 /// A display that is connected now.
@@ -49,6 +52,7 @@ impl From<&display::Display> for Screen {
 
 // Only values cross threads. The wallpaper skips any number of positions that a slider passed in between.
 struct Shared {
+    can_align: bool,
     settings: Settings,
     displays: Vec<Display>,
     screens: Vec<Screen>,
@@ -62,6 +66,7 @@ struct Shared {
 }
 
 struct Snapshot {
+    can_align: bool,
     settings: Settings,
     displays: Vec<Display>,
     screens: Vec<Screen>,
@@ -104,6 +109,7 @@ impl Editor {
     ) -> crate::Result<Self> {
         let editor = Self {
             shared: Arc::new(Mutex::new(Shared {
+                can_align: false,
                 settings: settings.clone(),
                 displays: displays.to_vec(),
                 screens: Vec::new(),
@@ -149,6 +155,12 @@ impl Editor {
         }
     }
 
+    pub fn can_align(&self, available: bool) {
+        let mut shared = self.shared.lock().unwrap();
+        shared.can_align = available;
+        signal(shared.window, REFRESH, 0);
+    }
+
     pub fn take(&self) -> Update {
         let mut shared = self.shared.lock().unwrap();
         Update {
@@ -165,6 +177,7 @@ impl Editor {
     fn snapshot(&self) -> Snapshot {
         let shared = self.shared.lock().unwrap();
         Snapshot {
+            can_align: shared.can_align,
             settings: shared.settings.clone(),
             displays: shared.displays.clone(),
             screens: shared.screens.clone(),

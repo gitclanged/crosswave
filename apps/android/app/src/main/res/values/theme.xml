@@ -1,0 +1,4 @@
+<resources>
+    <!-- Only for the moment before the app draws. -->
+    <style name="Start" parent="@android:style/Theme.Material.Light.NoActionBar" />
+</resources>

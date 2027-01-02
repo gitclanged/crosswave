@@ -10,6 +10,7 @@ mod cast;
 pub mod clock;
 pub mod cloth;
 pub mod cover;
+pub mod desk;
 mod director;
 pub mod displays;
 mod harmony;

@@ -13,6 +13,8 @@ use std::fmt;
 
 use crosswave_firmware::qrc::Archive;
 
+pub mod lock;
+
 /// File name of the pack inside the install folder.
 pub const FILE_NAME: &str = "wave.cwpack";
 
@@ -170,7 +172,8 @@ impl Assets {
     }
 }
 
-fn crc32(data: &[u8]) -> u32 {
+/// The checksum of zip and PNG files.
+pub fn crc32(data: &[u8]) -> u32 {
     const TABLE: [u32; 256] = {
         let mut table = [0; 256];
         let mut i = 0;
