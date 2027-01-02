@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct ContentView: View {
     @EnvironmentObject private var setup: Setup
@@ -28,12 +27,8 @@ struct ContentView: View {
         .preferredColorScheme(.dark)
         .statusBarHidden(setup.pack != nil && !showsControls)
         .persistentSystemOverlays(setup.pack != nil && !showsControls ? .hidden : .automatic)
-        .fileImporter(isPresented: $choosing, allowedContentTypes: [.item]) { result in
-            switch result {
-            case .success(let file): setup.choose(file)
-            case .failure(let error):
-                setup.problem = .init(message: "The file couldn’t be opened.", details: error.localizedDescription)
-            }
+        .sheet(isPresented: $choosing) {
+            UpdatePicker { setup.choose($0) }.ignoresSafeArea()
         }
     }
 
@@ -42,7 +37,7 @@ struct ContentView: View {
             Text("Crosswave").font(.largeTitle.bold())
             Text("Crosswave makes the wave from your own PS3 update file. The file stays on your device.")
             Text("1. Download the update from the PlayStation page. It is called PS3UPDAT.PUP.")
-            Link("Open PlayStation page", destination: .playStation).buttonStyle(.bordered)
+            Link("Open PlayStation page", destination: .playStation).buttonStyle(.bordered).tint(.white)
             Text("2. Choose the file. Safari saves it in Downloads.")
             importer
         }

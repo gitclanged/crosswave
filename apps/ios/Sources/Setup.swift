@@ -20,12 +20,16 @@ final class Setup: ObservableObject {
     }
 
     private let folder: URL
-    private var coordinator: NSFileCoordinator?
     private var cancelled = false
 
     init() {
         folder = URL.applicationSupportDirectory.appending(path: "Crosswave", directoryHint: .isDirectory)
         look()
+        // An import that iOS ended has left its copy of the update behind.
+        let files = FileManager.default
+        for file in (try? files.contentsOfDirectory(at: files.temporaryDirectory, includingPropertiesForKeys: nil)) ?? [] {
+            try? files.removeItem(at: file)
+        }
     }
 
     private func look() {
@@ -43,6 +47,7 @@ final class Setup: ObservableObject {
         try folder.setResourceValues(values)
     }
 
+    /// `update` is a copy that belongs to the app. It is gone afterward.
     func choose(_ update: URL) {
         guard progress == nil else { return }
         problem = nil
@@ -53,9 +58,6 @@ final class Setup: ObservableObject {
         progress = 0
         cancelled = false
         Native.progress(.begin)
-        // The only call from another thread is the one to cancel it, which is allowed.
-        nonisolated(unsafe) let coordinator = NSFileCoordinator()
-        self.coordinator = coordinator
         // iOS would stop the work when the screen turns off.
         UIApplication.shared.isIdleTimerDisabled = true
         Task {
@@ -68,12 +70,13 @@ final class Setup: ObservableObject {
             let folder = folder
             let message = await withCheckedContinuation { done in
                 DispatchQueue.global(qos: .userInitiated).async {
-                    done.resume(returning: Self.read(update, into: folder, coordinator))
+                    let message = Native.importUpdate(update, into: folder)
+                    try? FileManager.default.removeItem(at: update)
+                    done.resume(returning: message)
                 }
             }
             monitor.cancel()
             UIApplication.shared.isIdleTimerDisabled = false
-            self.coordinator = nil
             progress = nil
             let details = Native.details()
             if message.isEmpty {
@@ -87,18 +90,5 @@ final class Setup: ObservableObject {
     func cancel() {
         cancelled = true
         Native.progress(.cancel)
-        coordinator?.cancel()
-    }
-
-    /// The coordinator first fetches a file that is still in iCloud.
-    private nonisolated static func read(_ update: URL, into folder: URL, _ coordinator: NSFileCoordinator) -> String {
-        let access = update.startAccessingSecurityScopedResource()
-        defer { if access { update.stopAccessingSecurityScopedResource() } }
-        var message = "The update couldn’t be read. Try a local copy."
-        var problem: NSError?
-        coordinator.coordinate(readingItemAt: update, error: &problem) { file in
-            message = Native.importUpdate(file, into: folder)
-        }
-        return message
     }
 }

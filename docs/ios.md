@@ -34,8 +34,9 @@ the app stops opening after seven days. Install it again over the old one, and t
 2. Tap **Choose file** and select it. Keep Crosswave open until the import is done.
 3. Tap the picture to hide the controls or to bring them back.
 
-The app has no network code. iOS itself fetches a file that is still in iCloud. Rust checks the update in place, without
-a copy, and only replaces `wave.cwpack` after the new one has been loaded successfully. A canceled or failed import leaves
+The app has no network code. iOS itself fetches a file that is still in iCloud, and hands the app a copy of the update.
+Opening it in place often fails in apps that were signed by a sideloading tool. Crosswave deletes the copy after the
+import, or at the next start if iOS has ended it. Rust checks the update and only replaces `wave.cwpack` after the new one has been loaded successfully. A canceled or failed import leaves
 the last one intact. The file is in the app's own *Application Support* folder, which is excluded from backups. Deleting
 the app removes it. Do not share it.
 
@@ -53,7 +54,7 @@ the reason, so that it can go into a bug report without a Mac.
 
 `cargo xtask check` tests the shared modules. The CI job `iOS app` checks and builds the rest. On a device, test
 
-- an import from *On My iPhone* and from iCloud Drive, a wrong file, and canceling
+- an import from *On My iPhone* and from iCloud Drive, also with another app that claims `.pup` files, a wrong file, and canceling
 - a second import over the first one
 - the picture, compared with the desktop or Android at the same month and hour
 - turning the device, and split view on an iPad
