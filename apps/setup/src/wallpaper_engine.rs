@@ -52,7 +52,7 @@ struct Plan {
     several: bool,
     /// Where the app keeps its settings, if it was ever used here, and its wave data.
     app: Vec<PathBuf>,
-    /// Setup has installed the app. The portable one doesnâ€™t count.
+    /// Setup has installed the app. The portable one doesn’t count.
     installed: bool,
     /// For people: why the last choice of a folder did not work.
     problem: String,
@@ -298,7 +298,7 @@ impl Product for Plan {
                 }
                 if !self.installed {
                     sheet.say(concat!(
-                        "This didnâ€™t install the Crosswave app. To get the app, run crosswave-",
+                        "This didn’t install the Crosswave app. To get the app, run crosswave-",
                         env!("CARGO_PKG_VERSION"),
                         "-windows-setup.exe."
                     ));
