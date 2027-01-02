@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, windows-11-arm, windows-2022]
+        os: [windows-2025, windows-11-arm]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,9 +36,30 @@ jobs:
             target
           key: ${{ matrix.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
       - run: rustup toolchain install
-      # These PCs are new, so no other program has prepared the desktop for a live wallpaper yet.
-      - run: cargo test -p crosswave-wallpaper -- --ignored --nocapture behind_the_icons
       - run: cargo xtask check
+
+  desktop:
+    name: Visible on a new PC (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # Server 2022 has the classic desktop of Windows 10, the others that of Windows 11 24H2.
+        os: [windows-2025, windows-11-arm, windows-2022]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: desktop-${{ matrix.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      - run: rustup toolchain install
+      # No other program has prepared the desktop of these PCs for a live wallpaper yet.
+      - run: cargo test -p crosswave-wallpaper -- --ignored --nocapture behind_the_icons
 
   dependencies:
     name: Dependency policy
