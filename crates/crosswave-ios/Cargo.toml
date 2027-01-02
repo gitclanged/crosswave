@@ -1,0 +1,19 @@
+[package]
+name = "crosswave-ios"
+description = "The scene and the update file importer for the iOS app, with a C interface"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+crosswave-core = { path = "../crosswave-core" }
+crosswave-gles = { path = "../crosswave-gles" }
+crosswave-scene = { path = "../crosswave-scene" }
+
+[lints]
+workspace = true

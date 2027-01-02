@@ -1,7 +1,7 @@
 # Third-party notices
 
 The Crosswave programs contain the libraries below. Those in the programs for Windows may all be used under the MIT License,
-whose text follows each list. The Android app contains the Rust libraries and, under the Apache License 2.0, the
+whose text follows each list. The iOS app contains only the Rust libraries. The Android app contains the Rust libraries and, under the Apache License 2.0, the
 [Android libraries](#android-libraries) at the end. Crosswave itself is under the [MIT License](LICENSE).
 
 ## Rust libraries

@@ -22,6 +22,7 @@ Start with [docs/architecture.md](docs/architecture.md); decisions and their rea
 | Build release files for all PCs | `cargo xtask dist` |
 | Make the wallpaper for Wallpaper Engine, which only works in its folder | `cargo xtask wallpaper-engine` |
 | Build the Android app (needs an NDK) | `cargo xtask android` |
+| Build the iOS app (needs a Mac with Xcode) | `apps/ios/build.sh` |
 | Build the asset pack from a PUP | `cargo xtask pack path\to\PS3UPDAT.PUP` |
 
 Tests that need real firmware run only when `CROSSWAVE_PUP` (the update file) or `CROSSWAVE_LINES_DIR` (an unpacked

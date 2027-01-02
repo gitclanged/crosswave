@@ -276,7 +276,8 @@ impl Renderer {
         self.draw_to(scene, view, 0)
     }
 
-    fn draw_to(&mut self, scene: &mut Scene, view: &Viewport, screen: u32) -> Result<()> {
+    /// Like [`Self::draw`], into the framebuffer `screen`. On iOS, framebuffer 0 is not a screen.
+    pub fn draw_to(&mut self, scene: &mut Scene, view: &Viewport, screen: u32) -> Result<()> {
         let frame = view.frame(scene);
         self.fit(scene, view, &frame.passes)?;
         let image = |i: usize| self.images.get(i).and_then(Option::as_ref).ok_or("Missing texture");

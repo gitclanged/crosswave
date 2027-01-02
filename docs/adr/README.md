@@ -17,3 +17,4 @@ a later record replaces an earlier one.
 | [0010](0010-one-picture-of-the-wave.md) | One picture of the wave in the README | Accepted |
 | [0011](0011-one-picture-across-displays.md) | One picture across displays on a physical desk | Accepted |
 | [0012](0012-personal-copies-for-wallpaper-engine.md) | Personal copies for Wallpaper Engine | Accepted |
+| [0013](0013-ios-app-with-the-shared-opengl-es-renderer.md) | An iOS app with the shared OpenGL ES renderer | Proposed |

@@ -12,6 +12,9 @@ node_modules/
 *.p12
 *.apk
 *.aab
+/apps/ios/Assets.xcassets/AppIcon.appiconset/icon.png
+xcuserdata/
+*.ipa
 
 # Firmware and anything derived from it must never enter the repository.
 *.PUP

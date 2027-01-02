@@ -6,7 +6,7 @@ pub mod preferences;
 pub mod video;
 pub mod viewport;
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_os = "ios"))]
 mod gl;
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_os = "ios"))]
 pub mod renderer;
