@@ -27,4 +27,4 @@ pub use menu::{Item, MenuAnchor, show as show_menu};
 pub use node::{Event, Id, Kind, Look, Node, Tone, Track, Ui, View};
 pub use overlay::Overlay;
 pub use theme::{Color, Mode, Theme, system_dark};
-pub use window::{Options, Window, copy, run};
+pub use window::{CLASS, Options, Window, copy, run};

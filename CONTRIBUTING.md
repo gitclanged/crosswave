@@ -32,9 +32,11 @@ These variables switch on more tests. Without them, the tests print a message an
 ## Changes
 
 - Keep a pull request to one subject and explain why the change is needed.
+- With a pull request you confirm that the work is yours to give and that it comes under the [MIT License](LICENSE).
 - Add a test that fails without the change, where that is possible.
 - Compare pictures before and after when you touch a shader: `--screenshot` always draws the same image for the same
-  arguments. For anything that changes the default look, say how you know that the console looks like that.
+  arguments and settings if you fix the date and time as well, for example with `--set month=6 --set time_of_day=day`.
+  For anything that changes the default look, say how you know that the console looks like that.
 - Measure before and after when you touch something that runs for every image. `--stats` writes the frame rate and
   processor time to `%LOCALAPPDATA%\Crosswave\crosswave.log`, and
   `cargo run --release -p crosswave-scene --example cost -- target\wave.cwpack` prints the cost of the simulation.

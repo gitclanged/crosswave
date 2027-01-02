@@ -12,7 +12,7 @@ pub const PREFIX: &str = r"Software\Microsoft\Windows\CurrentVersion";
 #[derive(PartialEq, Debug)]
 pub struct Value(REG_VALUE_TYPE, Vec<u8>);
 impl Value {
-    fn text(s: &str) -> Self {
+    pub fn text(s: &str) -> Self {
         Self(REG_SZ, s.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect())
     }
     fn number(n: u32) -> Self {
@@ -21,9 +21,10 @@ impl Value {
     fn as_path(&self) -> Option<PathBuf> {
         let units: Vec<_> = self.1.as_chunks().0.iter().map(|pair| u16::from_le_bytes(*pair)).collect();
         let text = String::from_utf16(&units).ok()?;
-        (self.0 == REG_SZ).then(|| text.trim_end_matches('\0').into())
+        // Windows starts programs by a path in quotation marks, which are not part of it.
+        (self.0 == REG_SZ).then(|| text.trim_end_matches('\0').trim_matches('"').into())
     }
-    fn is_path(&self, other: &Self) -> bool {
+    pub fn is_path(&self, other: &Self) -> bool {
         self.as_path().zip(other.as_path()).is_some_and(|(a, b)| same_path(&a, &b))
     }
 }

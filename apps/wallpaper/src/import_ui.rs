@@ -240,7 +240,7 @@ pub fn run(file: Option<PathBuf>) -> crate::Result<bool> {
 pub fn activate() {
     // SAFETY: Only finds a window by its title and posts a message to it.
     unsafe {
-        if let Ok(window) = FindWindowW(None, &HSTRING::from(TITLE)) {
+        if let Ok(window) = FindWindowW(crosswave_ui::CLASS, &HSTRING::from(TITLE)) {
             let _ = PostMessageW(Some(window), FRONT, WPARAM(0), LPARAM(0));
         }
     }

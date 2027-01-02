@@ -35,7 +35,8 @@ use windows::{
     core::{HSTRING, PCWSTR, Result, w},
 };
 
-const CLASS: PCWSTR = w!("Crosswave.Window");
+/// The window class of settings, setup and dialogs.
+pub const CLASS: PCWSTR = w!("Crosswave.Window");
 const FLYOUT: PCWSTR = w!("Crosswave.Flyout");
 
 /// Messages up to this one belong to the views.
@@ -1502,20 +1503,22 @@ impl Window {
                 let scale = self.scale.get();
                 let mut frame =
                     RECT { right: (width * scale) as i32, bottom: (height * scale) as i32, ..Default::default() };
-                // SAFETY: Windows passes a valid structure with this message.
+                // SAFETY: Windows passes a valid structure with this message. Another program could send it without one.
                 unsafe {
                     let dpi = (scale * 96.) as u32;
                     let _ = AdjustWindowRectExForDpi(&mut frame, WS_OVERLAPPEDWINDOW, false, Default::default(), dpi);
-                    let info = &mut *(l.0 as *mut MINMAXINFO);
-                    info.ptMinTrackSize = POINT { x: frame.right - frame.left, y: frame.bottom - frame.top };
+                    if let Some(info) = (l.0 as *mut MINMAXINFO).as_mut() {
+                        info.ptMinTrackSize = POINT { x: frame.right - frame.left, y: frame.bottom - frame.top };
+                    }
                 }
             }
             WM_DPICHANGED => {
-                self.rescale((w.0 & 0xffff) as f32 / 96.);
-                if !self.flyout {
-                    // SAFETY: Windows suggests a rectangle with this message.
+                // Windows never goes below 96. Another program could send a zero, which nothing can be divided by.
+                self.rescale((w.0 & 0xffff).max(96) as f32 / 96.);
+                // SAFETY: Windows suggests a rectangle with this message. Another program could send it without one.
+                if let Some(r) = unsafe { (l.0 as *const RECT).as_ref() }.filter(|_| !self.flyout) {
+                    // SAFETY: Moves a live window of this thread.
                     unsafe {
-                        let r = *(l.0 as *const RECT);
                         let flags = SWP_NOZORDER | SWP_NOACTIVATE;
                         let _ = SetWindowPos(hwnd, None, r.left, r.top, r.right - r.left, r.bottom - r.top, flags);
                     }
@@ -1686,8 +1689,8 @@ impl Drop for Window {
             // SAFETY: The window belongs to this object and thread. Without the pointer, its last messages no longer
             // reach the object that is going away.
             unsafe {
-                access::gone(hwnd);
                 SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+                access::gone(hwnd);
                 let _ = DestroyWindow(hwnd);
             }
         }

@@ -191,6 +191,10 @@ fn stage(
         };
         program.blocks.push(Block { stage, name: uniforms.to_owned(), slot: 1, len });
     }
+    // Graphics cards take 16 per stage. A damaged program could claim the last ones and leave no room for ours.
+    if usize::from(unit) + part.textures.len() > 16 {
+        return Err(crosswave_rsx::Error("too many textures"));
+    }
     for name in part.textures {
         let _ = writeln!(out, "TEXTURE({name}, {unit})");
         program.textures.push(TextureSlot { stage, name: (*name).to_owned(), unit });
@@ -250,4 +254,20 @@ fn received(coordinates: &[usize]) -> String {
         };
     }
     out + "    return i;\n}\n"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stage_has_room_for_sixteen_textures() {
+        let link = |count: usize| {
+            let part = |textures| Part { console: None, uniforms: 0, textures, glue: "" };
+            link("test", Language::Hlsl, 0, &part(&[]), &part(&["dust"; 20][..count]))
+                .map(|linked| linked.program.textures.len())
+        };
+        assert_eq!(link(16).unwrap(), 16);
+        assert!(link(17).is_err());
+    }
 }

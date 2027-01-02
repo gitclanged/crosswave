@@ -1,7 +1,9 @@
 # Third-party notices
 
 The Crosswave programs contain the libraries below. All of them may be used under the MIT License, whose text follows each
-list. Crosswave itself is under the [MIT License](LICENSE) too.
+list. Crosswave itself is under the [MIT License](LICENSE) too. The Android app is not part of the releases. Who builds it
+also gets Kotlin by JetBrains and AndroidX by the Android Open Source Project, under the
+[Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
 
 ## Rust libraries
 
@@ -65,7 +67,7 @@ list. Crosswave itself is under the [MIT License](LICENSE) too.
 > NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
 > NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
 > DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT
-> OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE
+> OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ## WinUI
 

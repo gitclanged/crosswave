@@ -65,9 +65,9 @@ fn cargo(args: &[&str]) -> Result {
 }
 
 /// Flags for Windows programs that go to other people. They replace those in `.cargo/config.toml`, so the C runtime has to be
-/// asked for again.
+/// asked for again. With Control Flow Guard, Windows stops a program whose function pointers have been tampered with.
 fn release_flags() -> String {
-    "-Ctarget-feature=+crt-static".to_owned() + &private_paths()
+    "-Ctarget-feature=+crt-static\x1f-Ccontrol-flow-guard".to_owned() + &private_paths()
 }
 
 /// Without these flags, messages in the programs would name folders of this PC, and with those the user's account.

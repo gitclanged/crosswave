@@ -1070,6 +1070,12 @@ impl Scene {
     }
 }
 
+/// The row that a uniform such as `_Modelview[2]` asks for, from what follows its bracket. The names come from the update
+/// file, so this may be anything.
+fn row(matrix: &camera::Matrix, number: &str) -> Option<Vec4> {
+    matrix.get(number.strip_suffix(']')?.parse::<usize>().ok()?).copied()
+}
+
 /// The value of one of the console's own uniforms for the sparkles.
 fn sparkle_uniform(
     settings: &Settings,
@@ -1079,7 +1085,6 @@ fn sparkle_uniform(
     swarm: &Swarm,
     colour: Vec4,
 ) -> Option<Vec4> {
-    let row = |matrix: &camera::Matrix| matrix[usize::from(name.as_bytes()[name.len() - 2] - b'0')];
     let [x, y, z] = camera::EYE;
     // The console describes the light in columns, and its programs take rows.
     let light = [
@@ -1094,12 +1099,17 @@ fn sparkle_uniform(
     // The console's program hides sparkles outside this box.
     let [low, high] =
         sparkles::BOUNDS.map(|corner| corner.map(|v| v * (settings.sparkle_spread * swarm.spread).max(1.0)));
+    if let Some((matrix, number)) = name.split_once('[') {
+        return match matrix {
+            "_ModelviewProjection" => row(view_projection, number),
+            "_Modelview" => row(view, number),
+            "_LightPack" => row(&light, number),
+            _ => None,
+        };
+    }
     Some(match name {
-        _ if name.starts_with("_ModelviewProjection[") => row(view_projection),
-        _ if name.starts_with("_Modelview[") => row(view),
         "_ParticleSize" => [dust.size_middle * size, dust.size_near * size, dust.size_far * size, 0.0],
         "_Darkness" => [dust.near_darkness, dust.far_darkness, 0.0, 0.0],
-        _ if name.starts_with("_LightPack[") => row(&light),
         "_Transparency" => [dust.fresnel, dust.global_alpha, 0.0, 0.0],
         "_Focus" => [near, near + dust.near_focus_dist, far, far + dust.far_focus_dist],
         "_FocusCurves" => [dust.near_focus_pow, dust.far_focus_pow, camera::FIELD_OF_VIEW, 0.0],
@@ -1323,4 +1333,18 @@ fn textures(assets: &Assets) -> Result<(Vec<Texture>, Textures), Error> {
             .map(|name| add(textures::drawn(name, Size::Afterglow, Format::Rg16F))),
     };
     Ok((list, ids))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_row_that_does_not_exist_is_no_crash() {
+        let matrix = std::array::from_fn(|i| [i as f32; 4]);
+        assert_eq!(row(&matrix, "3]"), Some([3.0; 4]));
+        for wrong in ["4]", "]", "", "!]", "-1]", "1", "1]]", "99999999999999999999]", "é]"] {
+            assert_eq!(row(&matrix, wrong), None, "{wrong}");
+        }
+    }
 }

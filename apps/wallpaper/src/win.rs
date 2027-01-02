@@ -147,7 +147,7 @@ pub fn claim(command: Command) -> Result<Option<Handle>> {
                 return Ok(None);
             }
             // The first copy may still be asking for the PS3 update file.
-            if let Ok(hwnd) = FindWindowW(None, &HSTRING::from(import_ui::TITLE)) {
+            if let Ok(hwnd) = FindWindowW(crosswave_ui::CLASS, &HSTRING::from(import_ui::TITLE)) {
                 allow_front(hwnd);
                 let message = if command == Command::Exit { WM_CLOSE } else { import_ui::FRONT };
                 PostMessageW(Some(hwnd), message, WPARAM(0), LPARAM(0))?;
@@ -340,18 +340,12 @@ unsafe extern "system" fn preview_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARA
         }
         WM_SIZE | WM_EXITSIZEMOVE => post(Event::Layout),
         WM_DPICHANGED => {
-            // SAFETY: Suggested RECT is valid during WM_DPICHANGED only.
+            // SAFETY: Suggested RECT is valid during WM_DPICHANGED only. Another program could send the message without one.
             unsafe {
-                let r = &*(l.0 as *const RECT);
-                let _ = SetWindowPos(
-                    hwnd,
-                    None,
-                    r.left,
-                    r.top,
-                    r.right - r.left,
-                    r.bottom - r.top,
-                    SWP_NOACTIVATE | SWP_NOZORDER,
-                );
+                if let Some(r) = (l.0 as *const RECT).as_ref() {
+                    let flags = SWP_NOACTIVATE | SWP_NOZORDER;
+                    let _ = SetWindowPos(hwnd, None, r.left, r.top, r.right - r.left, r.bottom - r.top, flags);
+                }
             }
         }
         _ => {}

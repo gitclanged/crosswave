@@ -178,6 +178,9 @@ fn the_same_folder_is_recognised_in_another_spelling() {
         let (app, detour) = (plan.app(), plan.dir.join("..").join("Install folder").join("crosswave.exe"));
         assert!(same_path(&app, &detour) && shell::points_to(&plan.shortcut, &detour).unwrap());
         assert!(!same_path(&app, &plan.uninstaller()));
+        // Windows keeps the path of what starts with it in quotation marks.
+        let quoted = |path: &Path| registry::Value::text(&format!("\"{}\"", path.display()));
+        assert!(quoted(&app).is_path(&quoted(&detour)));
         fs::remove_file(&app).unwrap();
         assert!(!same_path(&app, &detour) && same_path(&app, &plan.app()));
     })

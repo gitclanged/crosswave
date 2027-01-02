@@ -1,7 +1,5 @@
 //! Replays the scene's pass list with Direct3D 11. Every decision about the picture is made in `crosswave-scene`.
 
-use std::slice;
-
 use crosswave_scene::{
     Scene, View,
     pass::{Blend, Draw, Filter, Format, Output, Pass, Size, Source, Stage, Texture, Vec4, Wrap},
@@ -454,7 +452,7 @@ fn image(device: &ID3D11Device, description: &Texture, size: (u32, u32)) -> Resu
     let (mut texture, mut view) = (None, None);
     // SAFETY: There is one entry per level, and the sizes were checked above.
     unsafe {
-        device.CreateTexture2D(&desc, data.first().map(slice::from_ref).map(<[_]>::as_ptr), Some(&mut texture))?;
+        device.CreateTexture2D(&desc, (!data.is_empty()).then_some(data.as_ptr()), Some(&mut texture))?;
     }
     let texture: ID3D11Texture2D = required(texture)?;
     // SAFETY: Default view of a texture with the matching bind flag.

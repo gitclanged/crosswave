@@ -70,10 +70,11 @@ part of the releases. See [Crosswave for Android](docs/android.md).
 
 ## Legal
 
-Crosswave is not affiliated with or endorsed by Sony. "PlayStation" and "PS3" are trademarks of Sony Interactive
-Entertainment. This repository and its releases contain no Sony files, textures or shaders. They do contain publicly
-known constants of the console: the keys that are needed to open an update file and, in the research tools, one for reading
-its programs. See [decision 0002](docs/adr/0002-firmware-data-stays-on-the-users-pc.md).
+Crosswave is an unofficial project, not affiliated with or endorsed by Sony. "PlayStation", "PS3" and "XMB" are
+trademarks of Sony Interactive Entertainment. This repository and its releases contain no Sony files, textures or
+shaders. They do contain publicly known constants of the console: the keys that are needed to open an update file and,
+in the research tools, the text that its programs mix into the numbers of their functions. See
+[decision 0002](docs/adr/0002-firmware-data-stays-on-the-users-pc.md).
 
 The picture at the top shows the wallpaper as Crosswave draws it from a firmware file, so its design is Sony's. It is not
 covered by this project's license. See [decision 0010](docs/adr/0010-one-picture-of-the-wave.md).

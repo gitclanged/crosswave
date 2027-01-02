@@ -16,7 +16,7 @@ body:
     id: version
     attributes:
       label: Version of Crosswave
-      description: It is in the first line of the log.
+      description: It is under Settings, General, About.
     validations:
       required: true
   - type: input
@@ -31,5 +31,5 @@ body:
     id: log
     attributes:
       label: Log
-      description: "The content of `%LOCALAPPDATA%\\Crosswave\\crosswave.log`. Read it first: it names your displays."
+      description: "The content of `%LOCALAPPDATA%\\Crosswave\\crosswave.log`. Read it first: it names your graphics card, and a path in it may contain your name."
       render: text

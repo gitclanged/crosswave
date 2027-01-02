@@ -522,7 +522,10 @@ impl IRangeValueProvider_Impl for Element_Impl {
 
 impl IValueProvider_Impl for Element_Impl {
     fn SetValue(&self, text: &windows::core::PCWSTR) -> Result<()> {
-        // SAFETY: UI Automation passes a terminated string.
+        if text.is_null() {
+            return Err(Error::from(E_INVALIDARG));
+        }
+        // SAFETY: UI Automation passes a terminated string, and it is not null.
         let text = unsafe { text.to_string() }.map_err(|_| Error::from(E_INVALIDARG))?;
         let window = self.window()?;
         let wrong = || Error::from(E_INVALIDARG);

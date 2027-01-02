@@ -45,6 +45,11 @@ Versions before 1.0.0 were previews.
   right wave strength, saving a video works when the phone draws faster than it encodes, and unreadable files never
   clear your settings or presets.
 
+### Security
+
+- A damaged or tampered wave file gives an error or the normal picture. It could make the app crash at every start.
+- The log replaces the path of your user folder, which contains your account name, with `%USERPROFILE%`.
+
 ### Which file to download
 
 - `windows-setup` installs or updates the Windows app without administrator rights.
