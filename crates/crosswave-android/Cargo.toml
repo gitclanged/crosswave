@@ -11,8 +11,8 @@ publish.workspace = true
 crate-type = ["cdylib"]
 
 [dependencies]
-crosswave-assets = { path = "../crosswave-assets" }
 crosswave-core = { path = "../crosswave-core" }
+crosswave-gles = { path = "../crosswave-gles" }
 crosswave-scene = { path = "../crosswave-scene" }
 
 [lints]

@@ -1,15 +1,13 @@
 //! A dedicated context for the MediaCodec input surface. Kotlin owns the
 //! codec, sets each presentation time and swaps on the same worker thread.
-use super::{
-    Env, Object, Result, boundary, egl, local, read,
-    renderer::{Overlap, Renderer},
-};
-use crate::{
+use super::{Env, Object, Result, boundary, egl, local, log, read};
+use crosswave_core::settings::Settings;
+use crosswave_gles::{
     import,
+    renderer::{Overlap, Renderer},
     video::{Recording, Timeline},
     viewport::Viewport,
 };
-use crosswave_core::settings::Settings;
 use std::{cell::RefCell, path::Path};
 
 struct Export {
@@ -23,7 +21,7 @@ impl Export {
     fn draw(&mut self) -> Result<i64> {
         let picture = self.recording.next_picture().ok_or("No more video frames")?;
         if self.renderer.is_none() {
-            self.renderer = Some(Renderer::new(picture.current)?);
+            self.renderer = Some(Renderer::new(picture.current, log)?);
         }
         let renderer = self.renderer.as_mut().ok_or("Video renderer unavailable")?;
         if let Some(ahead) = picture.ahead {
@@ -73,7 +71,7 @@ extern "system" fn Java_app_crosswave_Native_beginVideo(
         let recording = Recording::new(&assets, timeline, time, view).map_err(|_| "Video scene failed")?;
         let mut context = egl::Context::new(true)?;
         context.attach(env, surface)?;
-        let overlap = Some(Overlap::new(size)?);
+        let overlap = Some(Overlap::new(size, log)?);
         let export = Export { _context: context, recording, renderer: None, overlap };
         EXPORT.with_borrow_mut(|slot| *slot = Some(Box::new(export)));
         Ok(timeline.count() as i32)
