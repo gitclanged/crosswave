@@ -13,8 +13,8 @@ android {
         applicationId = "app.crosswave"
         minSdk = 29
         targetSdk = 35
-        versionCode = 11
-        versionName = "1.1.0"
+        versionCode = 12
+        versionName = "1.1.5"
         ndk {
             abiFilters.addAll(providers.gradleProperty("crosswaveAbis").getOrElse("arm64-v8a").split(','))
         }

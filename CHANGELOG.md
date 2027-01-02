@@ -5,6 +5,33 @@ and versions follow [Semantic Versioning](https://semver.org).
 
 Versions before 1.0.0 were previews.
 
+## [1.1.5] - 2027-01-02
+
+### Fixed
+
+- **The wallpaper now shows on Windows 11 24H2 and 25H2 when no other live wallpaper has run.** Crosswave was running but the
+  desktop kept its old picture ([#2](https://github.com/gitclanged/crosswave/issues/2)). Windows only makes room behind the
+  desktop icons when a program asks for it. Crosswave didn't ask, so it only worked after a program such as Wallpaper
+  Engine had.
+- A new version takes over from an older copy that is still running. Before, it closed again without a word.
+- Opening Crosswave while it is running shows its settings. Before, nothing happened.
+
+Install this version over 1.1.0, or start the new portable file. Your settings, presets and wave data stay. The Android app
+and the setup for Wallpaper Engine are the same as in 1.1.0 except for the version number.
+
+### Which file to download
+
+- `windows-setup` installs or updates the Windows app without administrator rights.
+- `windows-portable` runs the app without setup. Take `x64` for most PCs and `arm64` for those with a Snapdragon or another
+  Arm processor.
+- `wallpaper-engine-setup` only makes the wallpaper for Wallpaper Engine and doesn't install the app.
+- `android` is the live wallpaper for phones with Android 10 or later and a 64-bit Arm processor. It is a preview that
+  has run on one phone so far.
+  [Crosswave for Android](https://github.com/gitclanged/crosswave/blob/main/docs/android.md#install) says how to install it.
+
+You need `PS3UPDAT.PUP` from PlayStation on first install. The programs for Windows are not signed, so Windows may warn
+about them. Android may warn too, because the app does not come from a store. `SHA256SUMS` lists all checksums.
+
 ## [1.1.0] - 2027-01-02
 
 ### Added
