@@ -18,6 +18,10 @@ Brazil, Indonesia, Singapore and Thailand in September 2026, and other countries
 Where the rule applies, a phone only installs it after the longer way that Android offers for such apps, or through
 `adb install`.
 
+In many countries, Google Play Protect also blocks apps from a browser, messenger or file manager if they can ask for
+notification access. Crosswave can, because Android offers album art in no other way. It never reads notifications. If your
+phone blocks the file, try `adb install` from a PC.
+
 An update installs over the earlier version and keeps your settings. That only works between apps that are signed with
 the same key: uninstall a copy that you have built yourself before you install one from a release, and the other way
 around. Uninstalling removes your settings, your presets and the imported wave data.

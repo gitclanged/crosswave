@@ -228,8 +228,8 @@ them. The wallpaper in Wallpaper Engine is separate, see [Wallpaper Engine](#wal
 | The music does nothing | Check *React to music* and that the sound plays on the default output. Programs that take the output for themselves cannot be heard. |
 | Setup rejects the file | The download is probably incomplete. Download it again. The file must be about 200 MB. |
 | The wave is gone while a program is open | Crosswave takes the program for a game. Choose *Resume* in the icon's menu, or set *Suspend while gaming* to *Never*. |
-| The wave stands still | A window may cover the desktop, or *Pause on battery* is on. Look at the icon's menu too. |
-| No wave behind the icons | Exit and start Crosswave again. Another wallpaper program may use the same place, so close it. |
+| The wave stands still | A window may cover the desktop, *Pause on battery* is on, or Windows is saving energy. Look at the icon's menu too. |
+| No wave behind the icons | Install version 1.1.5 or later. Earlier ones could stay hidden on Windows 11 24H2 and 25H2. Another wallpaper program may also use the same place, so close it. |
 | The settings open slowly | Some programs that watch all windows, such as remote-control tools, slow down every new window. |
 | Wallpaper Engine is not found | Choose its folder in the dialog. It is called `wallpaper_engine` and lies in `steamapps\common` in your Steam library. |
 | Wallpaper Engine shows a text instead of the wave | The wallpaper was moved or copied. Export it again. |

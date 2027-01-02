@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, windows-11-arm]
+        os: [windows-2025, windows-11-arm, windows-2022]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,6 +36,8 @@ jobs:
             target
           key: ${{ matrix.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
       - run: rustup toolchain install
+      # These PCs are new, so no other program has prepared the desktop for a live wallpaper yet.
+      - run: cargo test -p crosswave-wallpaper -- --ignored --nocapture behind_the_icons
       - run: cargo xtask check
 
   dependencies:

@@ -8,6 +8,8 @@ use crate::{
 use std::{
     cell::{Cell, RefCell},
     collections::VecDeque,
+    ffi::OsString,
+    os::windows::ffi::OsStringExt,
     time::{Duration, Instant},
 };
 use windows::{
@@ -17,7 +19,7 @@ use windows::{
         System::{Com::*, LibraryLoader::*, Threading::*},
         UI::{HiDpi::*, Shell::*, WindowsAndMessaging::*},
     },
-    core::{Error, HSTRING, PCWSTR, Result, w},
+    core::{Error, HSTRING, PCWSTR, PWSTR, Result, w},
 };
 
 /// Gives back all memory that is not needed at the moment.
@@ -124,8 +126,27 @@ impl Drop for Handle {
     }
 }
 
+/// The program behind a window, if it is another file than ours, such as an earlier version of a portable copy.
+fn other_program(window: HWND) -> Option<Handle> {
+    let mut pid = 0;
+    let mut path = vec![0; 32768];
+    let mut length = path.len() as u32;
+    // SAFETY: Asks only for the right to wait and to read the path. The length is that of the buffer.
+    let process = unsafe {
+        GetWindowThreadProcessId(window, Some(&mut pid));
+        let process = Handle(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE, false, pid).ok()?);
+        QueryFullProcessImageNameW(process.0, PROCESS_NAME_WIN32, PWSTR(path.as_mut_ptr()), &mut length).ok()?;
+        process
+    };
+    let theirs = std::fs::canonicalize(OsString::from_wide(&path[..length as usize])).ok()?;
+    let ours = std::fs::canonicalize(std::env::current_exe().ok()?).ok()?;
+    (theirs != ours).then_some(process)
+}
+
 /// Keep the mutex alive until all primary windows are gone. A secondary
 /// launch can arrive between CreateMutex and CreateWindow.
+///
+/// A copy from another file gives way, or an update would seem to change nothing while the old version still runs.
 pub fn claim(command: Command) -> Result<Option<Handle>> {
     // SAFETY: Named objects and messages use static NUL-terminated strings.
     unsafe {
@@ -138,8 +159,22 @@ pub fn claim(command: Command) -> Result<Option<Handle>> {
         if GetLastError() != ERROR_ALREADY_EXISTS {
             return Ok(Some(mutex));
         }
+        let starts = matches!(command, Command::Show | Command::Settings | Command::Assets);
+        let replace = |window, message, command: Command| -> Result<bool> {
+            let Some(process) = other_program(window).filter(|_| starts) else { return Ok(false) };
+            PostMessageW(Some(window), message, WPARAM(command as usize), LPARAM(0))?;
+            if WaitForSingleObject(process.0, 10_000) != WAIT_OBJECT_0 {
+                return Err(Error::new(E_FAIL, "another copy of Crosswave did not close"));
+            }
+            Ok(true)
+        };
         for _ in 0..100 {
             if let Ok(hwnd) = FindWindowW(&controller_class(), None) {
+                if replace(hwnd, ipc, Command::Exit)? {
+                    return Ok(Some(mutex));
+                }
+                // Opening a program that runs already has to show something.
+                let command = if command == Command::Show { Command::Settings } else { command };
                 if command == Command::Settings {
                     allow_front(hwnd);
                 }
@@ -148,6 +183,9 @@ pub fn claim(command: Command) -> Result<Option<Handle>> {
             }
             // The first copy may still be asking for the PS3 update file.
             if let Ok(hwnd) = FindWindowW(crosswave_ui::CLASS, &HSTRING::from(import_ui::TITLE)) {
+                if replace(hwnd, WM_CLOSE, Command::Exit)? {
+                    return Ok(Some(mutex));
+                }
                 allow_front(hwnd);
                 let message = if command == Command::Exit { WM_CLOSE } else { import_ui::FRONT };
                 PostMessageW(Some(hwnd), message, WPARAM(0), LPARAM(0))?;
