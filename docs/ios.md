@@ -1,7 +1,8 @@
 # Crosswave for iOS
 
 > **A preview.** It imports your update file and shows the wave. It cannot set a wallpaper, because iOS offers no live
-> wallpapers to apps.
+> wallpapers to apps. It has run on one iPhone with iOS 27. Other devices have not been tried, and part of the list under
+> [Checks](#checks) is still to do.
 
 Crosswave needs iOS or iPadOS 17 or later. Each person supplies their own update file. The app contains no firmware or
 extracted artwork, and it is not part of the releases.
