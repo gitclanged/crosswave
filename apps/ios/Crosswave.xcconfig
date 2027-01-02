@@ -11,6 +11,7 @@ IPHONEOS_DEPLOYMENT_TARGET = 17.0
 TARGETED_DEVICE_FAMILY = 1,2
 ARCHS = arm64
 SWIFT_VERSION = 5.0
+ALWAYS_SEARCH_USER_PATHS = NO
 CODE_SIGN_STYLE = Automatic
 
 // Decision 0013 says why it is OpenGL ES. The warnings would hide others.

@@ -53,7 +53,8 @@ final class Setup: ObservableObject {
         progress = 0
         cancelled = false
         Native.progress(.begin)
-        let coordinator = NSFileCoordinator()
+        // The only call from another thread is the one to cancel it, which is allowed.
+        nonisolated(unsafe) let coordinator = NSFileCoordinator()
         self.coordinator = coordinator
         // iOS would stop the work when the screen turns off.
         UIApplication.shared.isIdleTimerDisabled = true
