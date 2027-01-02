@@ -26,6 +26,8 @@ within a week. Only the latest release gets fixes.
 - **The Android app**, a preview. It has no Internet permission. Android's microphone permission lets it follow the sound
   that the phone plays, never the microphone, and notification access lets it read the album art and whether a player is
   paused, never notifications. It saves none of that.
+- **The iOS app**, a preview that is not part of the releases. It opens no network connection and asks for no permission.
+  It reads the update file that you choose and keeps the wave data in its own folder, outside of backups.
 
 Setup verifies the update file's own checksums. They detect damage, not manipulation, because their keys are public.
 

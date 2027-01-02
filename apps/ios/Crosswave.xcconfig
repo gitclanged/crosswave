@@ -1,0 +1,31 @@
+// All settings of the app's target.
+PRODUCT_NAME = Crosswave
+PRODUCT_BUNDLE_IDENTIFIER = app.crosswave
+// build.sh passes the version from Cargo.toml.
+MARKETING_VERSION = 0
+CURRENT_PROJECT_VERSION = 1
+
+SDKROOT = iphoneos
+SUPPORTED_PLATFORMS = iphoneos iphonesimulator
+IPHONEOS_DEPLOYMENT_TARGET = 17.0
+TARGETED_DEVICE_FAMILY = 1,2
+ARCHS = arm64
+SWIFT_VERSION = 5.0
+ALWAYS_SEARCH_USER_PATHS = NO
+CODE_SIGN_STYLE = Automatic
+
+// Decision 0013 says why it is OpenGL ES. The warnings would hide others.
+OTHER_SWIFT_FLAGS = $(inherited) -Xcc -DGLES_SILENCE_DEPRECATION
+
+// The Rust library. Xcode's sandbox would keep Cargo from its own folders.
+ENABLE_USER_SCRIPT_SANDBOXING = NO
+SWIFT_OBJC_BRIDGING_HEADER = $(SRCROOT)/../../crates/crosswave-ios/include/crosswave.h
+LIBRARY_SEARCH_PATHS = $(BUILT_PRODUCTS_DIR)
+OTHER_LDFLAGS = -lcrosswave_ios -framework OpenGLES -framework QuartzCore
+
+ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
+GENERATE_INFOPLIST_FILE = YES
+INFOPLIST_KEY_CFBundleDisplayName = Crosswave
+INFOPLIST_KEY_UILaunchScreen_Generation = YES
+INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES
+INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight

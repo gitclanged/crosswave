@@ -1,0 +1,162 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+		C0550000000000000000000A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C0550000000000000000000B /* Assets.xcassets */; };
+		C0550000000000000000000B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		C0550000000000000000000C /* Crosswave.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Crosswave.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		C0550000000000000000000D /* Sources */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Sources; sourceTree = "<group>"; };
+		C05500000000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				C0550000000000000000000D /* Sources */,
+				C0550000000000000000000B /* Assets.xcassets */,
+				C0550000000000000000000E /* Crosswave.xcconfig */,
+				C05500000000000000000002 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		C05500000000000000000002 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				C0550000000000000000000C /* Crosswave.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		C05500000000000000000003 /* Crosswave */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C05500000000000000000009 /* Target */;
+			buildPhases = (
+				C05500000000000000000005 /* Build the Rust library */,
+				C05500000000000000000006 /* Sources */,
+				C05500000000000000000007 /* Frameworks */,
+				C05500000000000000000008 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				C0550000000000000000000D /* Sources */,
+			);
+			name = Crosswave;
+			productName = Crosswave;
+			productReference = C0550000000000000000000C /* Crosswave.app */;
+			productType = "com.apple.product-type.application";
+		};
+		C05500000000000000000004 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 2600;
+			};
+			buildConfigurationList = C05500000000000000000010 /* Project */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = C05500000000000000000001;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = C05500000000000000000002 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				C05500000000000000000003 /* Crosswave */,
+			);
+		};
+		C05500000000000000000005 /* Build the Rust library */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Build the Rust library";
+			outputPaths = (
+				"$(BUILT_PRODUCTS_DIR)/libcrosswave_ios.a",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "\"$SRCROOT/build-library.sh\"\n";
+		};
+		C05500000000000000000006 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C05500000000000000000007 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C05500000000000000000008 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C0550000000000000000000A /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C05500000000000000000011 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		C05500000000000000000012 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+			};
+			name = Release;
+		};
+		C05500000000000000000013 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = C0550000000000000000000E /* Crosswave.xcconfig */;
+			buildSettings = {
+			};
+			name = Debug;
+		};
+		C05500000000000000000014 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = C0550000000000000000000E /* Crosswave.xcconfig */;
+			buildSettings = {
+			};
+			name = Release;
+		};
+		C0550000000000000000000E /* Crosswave.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Crosswave.xcconfig; sourceTree = "<group>"; };
+		C05500000000000000000009 /* Target */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C05500000000000000000013 /* Debug */,
+				C05500000000000000000014 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C05500000000000000000010 /* Project */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C05500000000000000000011 /* Debug */,
+				C05500000000000000000012 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+	};
+	rootObject = C05500000000000000000004 /* Project object */;
+}

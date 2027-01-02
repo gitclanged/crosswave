@@ -3,20 +3,18 @@
 mod egl;
 mod export;
 mod fd;
-mod gl;
-mod renderer;
 
-use crate::{
-    import::{self, Issue, Progress},
-    playback::{Frame, Playback},
-    preferences,
-    sound::{Ear, SNAPSHOT, Sound},
-    viewport::Viewport,
-};
+use crate::sound::{Ear, SNAPSHOT, Sound};
 use crosswave_core::{
     clock::LocalTime,
     cover::{SIDE, extract},
     settings::{Rgb, Settings},
+};
+use crosswave_gles::{
+    import::{self, Issue, Progress},
+    playback::{Frame, Playback},
+    preferences, renderer,
+    viewport::Viewport,
 };
 use crosswave_scene::Scene;
 use std::{
@@ -290,7 +288,7 @@ impl Player {
         self.playback.stop();
         let Some(scene) = &mut self.scene else { return Ok(NO_PACK) };
         if self.renderer.is_none() {
-            self.renderer = match renderer::Renderer::new(scene) {
+            self.renderer = match renderer::Renderer::new(scene, log) {
                 Err(renderer::TOO_SMALL) => {
                     log(renderer::TOO_SMALL);
                     return Ok(TOO_WEAK);

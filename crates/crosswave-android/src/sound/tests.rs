@@ -268,13 +268,13 @@ fn scene() -> Option<(Scene, Scene)> {
         eprintln!("Set CROSSWAVE_PACK to test a picture that listens");
         return None;
     };
-    let load = || crate::import::load(std::path::Path::new(&path)).unwrap();
+    let load = || crosswave_gles::import::load(std::path::Path::new(&path)).unwrap();
     Some((load(), load()))
 }
 
 fn image(scene: &mut Scene, settings: &Settings) -> Frame {
     scene.advance(1.0 / 60.0, LocalTime::new(2027, 6, 1, 12.0));
-    crate::viewport::Viewport::new(settings, (1080, 2400)).frame(scene)
+    crosswave_gles::viewport::Viewport::new(settings, (1080, 2400)).frame(scene)
 }
 
 #[test]

@@ -5,6 +5,14 @@ and versions follow [Semantic Versioning](https://semver.org).
 
 Versions before 1.0.0 were previews.
 
+## [Unreleased]
+
+### Added
+
+- **An iOS app, as a preview.** It imports your own `PS3UPDAT.PUP` on an iPhone or iPad and shows the wave. Apple offers no
+  live wallpapers to apps, so it cannot set one. You have to build and sign it yourself. [Crosswave for
+  iOS](https://github.com/gitclanged/crosswave/blob/main/docs/ios.md) says how.
+
 ## [1.1.5] - 2027-01-02
 
 ### Fixed

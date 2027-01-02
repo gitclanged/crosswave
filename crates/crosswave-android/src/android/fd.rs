@@ -1,5 +1,5 @@
 //! Borrow a document descriptor for the duration of convert(). Java closes it.
-use crate::import::{self, Issue, Report};
+use crosswave_gles::import::{self, Issue, Report};
 use std::{
     ffi::c_void,
     fs::{self, File},

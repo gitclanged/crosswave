@@ -15,7 +15,8 @@ pub const BLEND: u32 = 0x0be2;
 pub const TRIANGLES: u32 = 4;
 pub const ELEMENT_ARRAY_BUFFER: u32 = 0x8893;
 
-#[link(name = "GLESv3")]
+#[cfg_attr(target_os = "android", link(name = "GLESv3"))]
+#[cfg_attr(target_os = "ios", link(name = "OpenGLES", kind = "framework"))]
 unsafe extern "C" {
     pub fn glGetError() -> u32;
     pub fn glGetIntegerv(name: u32, out: *mut i32);

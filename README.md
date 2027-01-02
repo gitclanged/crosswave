@@ -69,6 +69,11 @@ There is also an Android live wallpaper, `crosswave-<version>-android.apk` in th
 release](../../releases/latest). It needs Android 10 or later on a 64-bit Arm phone, and your own `PS3UPDAT.PUP`. It is
 a preview that has run on one phone so far. See [Crosswave for Android](docs/android.md#install).
 
+## iOS
+
+An iOS app that shows the wave can be built from the source. Apple offers no live wallpapers to apps, so it is only a
+preview for now, and the releases don't contain it. See [Crosswave for iOS](docs/ios.md).
+
 ## Legal
 
 Crosswave is an unofficial project, not affiliated with or endorsed by Sony. "PlayStation", "PS3" and "XMB" are

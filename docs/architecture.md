@@ -1,7 +1,7 @@
 # Architecture
 
-Crosswave has one portable core and thin front ends: a native Windows program, a web page for Wallpaper Engine and an
-Android live wallpaper.
+Crosswave has one portable core and thin front ends: a native Windows program, a web page for Wallpaper Engine, an
+Android live wallpaper and an iOS app.
 
 ```mermaid
 flowchart TD
@@ -17,7 +17,9 @@ flowchart TD
     scene -->|programs, textures, passes| app[apps/wallpaper<br>Direct3D 11]
     scene -->|the same, through crosswave-web| we[wallpaper-engine<br>WebGL 2]
     app -->|crosswave-export, with the user's look| we
-    scene -->|the same, through crosswave-android| phone[apps/android<br>OpenGL ES 3]
+    scene -->|the same| gles[crosswave-gles<br>OpenGL ES 3]
+    gles -->|through crosswave-android| phone[apps/android]
+    gles -->|through crosswave-ios| ios[apps/ios]
 ```
 
 ## Parts
@@ -31,11 +33,14 @@ flowchart TD
 | `crates/crosswave-scene` | Turns pack and settings into programs, textures and a list of passes per image. Makes the pack from an update file (`import`) | the four above |
 | `crates/crosswave-web` | The scene as WebAssembly with a plain C interface | `scene` |
 | `crates/crosswave-export` | Puts the wallpaper into Wallpaper Engine: finds it, writes the folder, locks the pack. Carries the finished page in release builds | `core`, `assets` |
-| `crates/crosswave-android` | The scene as a native library for Android: OpenGL ES renderer, music, import, video export | `scene` |
+| `crates/crosswave-gles` | What the phone apps share: OpenGL ES renderer, import, playback, settings as text, video loop | `scene`, `assets` |
+| `crates/crosswave-android` | The scene as a native library for Android: JNI, EGL, music, video export | `scene`, `gles` |
+| `crates/crosswave-ios` | The scene as a static library for iOS with a plain C interface | `scene`, `gles` |
 | `crates/crosswave-ui` | Windows 11 controls, menus and the color picker, drawn with Direct2D | nothing |
 | `apps/wallpaper` | Direct3D 11 renderer, desktop window, tray icon, settings window | `scene`, `ui`, `export` |
 | `apps/setup` | Two programs with one wizard: the installer and uninstaller with both builds of the wallpaper, and the installer for Wallpaper Engine | `assets`, `scene`, `ui`, `export` |
 | `apps/android` | The Android app and wallpaper service in Kotlin | `crosswave-android` |
+| `apps/ios` | The iOS app in SwiftUI: import and preview | `crosswave-ios` |
 | `wallpaper-engine` | The page: WebGL 2 renderer and the link to Wallpaper Engine's settings | `web` |
 | `xtask` | Build commands | everything |
 | `tools/re` | Scripts that check our understanding against the user's own firmware | not part of the product |

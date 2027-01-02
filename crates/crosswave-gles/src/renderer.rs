@@ -1,7 +1,7 @@
 //! Direct replay of the shared pass list. All GL names live in one private,
 //! unshared context. Destroying it also cleans up any partially built resources.
-use super::{Result, gl::*};
 use crate::{
+    gl::*,
     passes::{self, GRIDS},
     viewport::Viewport,
 };
@@ -12,13 +12,17 @@ use crosswave_scene::{
 use std::{ffi::CString, ptr::null};
 
 type Dimensions = (u32, u32);
+type Result<T> = std::result::Result<T, &'static str>;
+
+/// Takes short diagnostic messages. They never contain file contents or shader listings.
+pub type Log = fn(&str);
 
 struct Linked {
     program: u32,
     blocks: Vec<(i32, usize)>,
 }
 
-fn link(p: &Program) -> Result<Linked> {
+fn link(p: &Program, log: Log) -> Result<Linked> {
     // SAFETY: The render looper has made its own context current. Sources are
     // complete byte slices with explicit lengths. GL copies them synchronously.
     unsafe {
@@ -41,7 +45,7 @@ fn link(p: &Program) -> Result<Linked> {
                 glGetShaderInfoLog(shader, text.len() as i32, &mut len, text.as_mut_ptr().cast());
                 let text = String::from_utf8_lossy(&text[..(len.max(0) as usize).min(text.len())]);
                 // The first line names the place and the problem. More could quote the shader.
-                super::log(&format!("{} {stage}: {}", p.name, text.lines().next().unwrap_or_default()));
+                log(&format!("{} {stage}: {}", p.name, text.lines().next().unwrap_or_default()));
             }
             return Err(p.name);
         }
@@ -194,9 +198,9 @@ impl Grid {
 }
 
 /// OpenGL ES 3.0 only promises 2048 texels for each side, and the widest table of the scene has 4096.
-pub(super) const TOO_SMALL: &str = "The largest textures of this GPU are too small for the wave";
+pub const TOO_SMALL: &str = "The largest textures of this GPU are too small for the wave";
 
-pub(super) struct Renderer {
+pub struct Renderer {
     programs: Vec<Linked>,
     images: Vec<Option<Image>>,
     grids: Vec<Grid>,
@@ -205,7 +209,7 @@ pub(super) struct Renderer {
 }
 
 impl Renderer {
-    pub fn new(scene: &mut Scene) -> Result<Self> {
+    pub fn new(scene: &mut Scene, log: Log) -> Result<Self> {
         let mut max = 0;
         // SAFETY: GL_MAX_TEXTURE_SIZE returns one integer in the current context.
         unsafe {
@@ -217,7 +221,7 @@ impl Renderer {
         if scene.textures().iter().any(|t| matches!(t.size, Size::Fixed(w, h) if w.max(h) > max)) {
             return Err(TOO_SMALL);
         }
-        let programs = scene.programs().iter().map(link).collect::<Result<_>>()?;
+        let programs = scene.programs().iter().map(|p| link(p, log)).collect::<Result<_>>()?;
         let mut images = Vec::new();
         let mut targets = Vec::new();
         for (index, t) in scene.textures().iter().enumerate() {
@@ -272,7 +276,8 @@ impl Renderer {
         self.draw_to(scene, view, 0)
     }
 
-    fn draw_to(&mut self, scene: &mut Scene, view: &Viewport, screen: u32) -> Result<()> {
+    /// Like [`Self::draw`], into the framebuffer `screen`. On iOS, framebuffer 0 is not a screen.
+    pub fn draw_to(&mut self, scene: &mut Scene, view: &Viewport, screen: u32) -> Result<()> {
         let frame = view.frame(scene);
         self.fit(scene, view, &frame.passes)?;
         let image = |i: usize| self.images.get(i).and_then(Option::as_ref).ok_or("Missing texture");
@@ -355,22 +360,22 @@ impl Renderer {
 
 /// Store only the picture ahead. The ordinary picture goes straight to the
 /// encoder. Blend after the tone curve in the same RGBA8 space as the wallpaper.
-pub(super) struct Overlap {
+pub struct Overlap {
     ahead: Image,
     program: u32,
     weight: i32,
 }
 
 impl Overlap {
-    pub fn new(size: Dimensions) -> Result<Self> {
-        let program = link(&Program {
+    pub fn new(size: Dimensions, log: Log) -> Result<Self> {
+        let program = Program {
             name: "Video overlap",
             vertex: include_str!("overlap.vert.glsl").into(),
             fragment: include_str!("overlap.frag.glsl").into(),
             blocks: Vec::new(),
             textures: Vec::new(),
-        })?
-        .program;
+        };
+        let program = link(&program, log)?.program;
         // SAFETY: The program is current after link, and both names are C strings.
         let weight = unsafe {
             glUniform1i(glGetUniformLocation(program, c"ahead".as_ptr()), 0);
