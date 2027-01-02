@@ -1,6 +1,6 @@
 # Crosswave
 
-The PlayStation 3 menu background as a desktop wallpaper for Windows, on x64 and Arm PCs.
+The PlayStation 3 menu background as a live wallpaper for Windows, Android, and Wallpaper Engine (via export using the Windows program). Works on X64 and Arm64 PCs. 
 
 ![A translucent ribbon of light with small sparkles, across a dark blue and turquoise background](docs/images/wave.png)
 
